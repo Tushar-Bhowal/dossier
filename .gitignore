@@ -9,6 +9,7 @@ coverage/
 .DS_Store
 .claude/plans/
 .claude/handoff.md
+.phurti/
 apps/web/AGENTS.md
 apps/web/CLAUDE.md
 kits-out.json

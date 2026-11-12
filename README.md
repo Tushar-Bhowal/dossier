@@ -28,10 +28,12 @@ Built for the Trao Full-Stack Engineering Assessment (`FS-AI-INTERVIEW-01`).
 
 One monorepo. A framework-agnostic pipeline (`packages/core`) does all retrieval, extraction,
 generation, coverage-checking and scheduling behind small injected interfaces (an LLM client, a
-fetcher, a search client, a persistence store). Three things consume it:
+fetcher, a search client, a persistence store). Four workspaces consume it:
 
 - `apps/api` — the Express backend, mounted under Next.js at `/api/v1/*` on the same origin.
 - `apps/web` — the Next.js frontend.
+- `apps/extension` — the unpacked Chrome/Edge autofill extension; uses browser-safe profile and
+  autofill contracts, with authenticated requests handled by its service worker.
 - `tools/evaluate` — the batch CLI (`npm run evaluate`), running the exact same pipeline code the
   web app uses, not a parallel implementation.
 
@@ -237,12 +239,54 @@ and nothing in this project reads it.)
 confirmed Turbopack limitation. If a route 500s with a stale webpack module error after pulling new
 changes, `rm -rf apps/web/.next` first.
 
+### Saved career profile and autofill
+
+Start the local app with `npm run dev -w @roleground/web` and sign in. Open **My profile**
+(`/profile`) and save your name to create your real profile. Edit contact details, experience,
+education, projects, facts, skills and personal details manually, or use **Chat** to describe
+changes. Chat proposes a before/after preview; only **Apply changes** updates your saved profile.
+Resume imports are read locally for review before sending sanitized career text. Private details
+and application answers use direct input cards and stay out of model context. Review prose before
+sending it: automated redaction cannot recognize every identifying phrase.
+
+Both editing modes use the same versioned MongoDB profile. Conflicting edits preserve the local
+draft for resolution. **Saved answers** holds your own question/answer wording with a website,
+employer, country or currency scope. Matching requires the same question, field type and offered
+options. Employer motivation answers require an employer or website scope; salary and work
+permission answers require compatible context. Saved answers never enter AI prompts.
+
+Open **Extension** (`/autofill`) to create a 30-day connection token, then follow the
+[extension installation instructions](apps/extension/README.md). From the repository root:
+
+```sh
+npm run build -w @roleground/extension
+```
+
+Load `apps/extension/dist` unpacked in desktop Chrome/Edge, connect it to `http://localhost:3000`,
+then click its toolbar icon on a form tab. Scan, choose the relevant career records, review or
+edit answers, and fill selected fields. PDF attachment is optional and stays in trusted extension
+storage. The extension preserves existing values unless you allow replacement and checks the
+values the website retained. It never clicks Submit or advances an application step. Rescan after
+new fields or steps appear. Inaccessible frames, closed shadow roots and unsupported custom
+controls need manual input; compatibility with every website is not guaranteed.
+
+MongoDB indexes are created by the existing API database initialization. New collections are
+`careerProfiles`, `savedAnswers` and `extensionConnections`; daily AI counters share `usage`.
+Connection tokens are stored as hashes on the server, can be revoked from setup, and cannot edit
+the global profile. Disconnect clears the local token and PDF. AI quotas affect only drafting;
+manual editing and local profile/saved-answer filling stay available when AI is unavailable.
+
+Resume Studio continues to use its existing demo personas. It is separate from this real profile
+and cannot seed or overwrite it. This implementation has source review, typechecking, linting and
+extension packaging evidence; live AI calls, browser behavior and real forms were not verified.
+
 ### Environment variables (`.env.example`)
 
 | Variable | Required | Purpose |
 |---|---|---|
 | `GEMINI_API_KEY` | Yes | Google Gemini API key — every generation/extraction/coverage LLM call |
 | `LLM_RPM` / `LLM_TPM` | No (defaults set) | Requests/tokens-per-minute the shared rate limiter enforces in front of Gemini calls — match your key's tier |
+| `PROFILE_CHAT_DAILY_LIMIT` / `AUTOFILL_DAILY_LIMIT` | No (60 / 40) | Per-user UTC-day AI request budgets; local filling and manual edits do not consume them |
 | `TAVILY_API_KEY` | No | Public interview-discussion search; unset falls through silently to the keyless DuckDuckGo/Reddit fallback |
 | `GROQ_API_KEY` | No | Second LLM provider, used only if every Gemini attempt fails (see "LLM provider and fallback" above); unset means a Gemini failure is a failure, same as without this feature |
 | `GROQ_RPM` / `GROQ_TPM` | No (defaults set) | Requests/tokens-per-minute for the Groq rate limiter — independent of Gemini's, since it's a different provider's own free-tier budget |

@@ -15,7 +15,7 @@ const Round = z.int().min(1).max(20);
 const Duration = z.int().min(15).max(480);
 const Offsets = z.array(z.int().min(10).max(1440));
 
-export const CHAT_WIDGETS = ['connect_telegram', 'enable_push', 'calendar', 'make_kit', 'open_application', 'resume_studio'] as const;
+export const CHAT_WIDGETS = ['connect_telegram', 'enable_push', 'calendar', 'make_kit', 'open_application', 'resume_studio', 'open_profile'] as const;
 export const CHAT_ANSWERS = ['today', 'upcoming', 'follow_ups', 'quiet', 'status', 'list'] as const;
 export const CHAT_CHANNELS = ['telegram', 'webpush', 'email', 'whatsapp', 'sms'] as const;
 
@@ -127,6 +127,7 @@ export type ChatActionState = 'done' | 'undone' | 'awaiting_confirm' | 'cancelle
 
 // The cards a reply can carry. The assistant only chooses among these; it never writes markup or links.
 export type ChatPart =
+  | { kind: 'open_profile' }
   | { kind: 'done'; actionId?: string; text: string; applicationId?: string; state: ChatActionState }
   | { kind: 'confirm_delete'; actionId: string; applicationId: string; label: string; state: ChatActionState }
   // `state` is filled in when the conversation is loaded; a fresh proposal is pending.

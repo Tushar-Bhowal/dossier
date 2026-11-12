@@ -29,6 +29,10 @@ function getClientPromise(): Promise<MongoClient> {
 }
 
 async function ensureIndexes(db: Db): Promise<void> {
+  await db.collection('savedAnswers').createIndex({ userId: 1, signature: 1 }, { unique: true });
+  await db.collection('extensionConnections').createIndex({ tokenHash: 1 }, { unique: true });
+  await db.collection('extensionConnections').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+  await db.collection('extensionConnections').createIndex({ userId: 1, createdAt: -1 });
   await db.collection('runs').createIndex({ userId: 1, idempotencyKey: 1 }, { unique: true });
   await db.collection('kits').createIndex({ userId: 1 });
   await db.collection('applications').createIndex({ userId: 1, updatedAt: -1 });

@@ -301,6 +301,10 @@ export async function executePlan(input: ExecInput): Promise<ExecResult> {
       }
       case 'show': {
         const row = rowFor(action.ref) ?? pageRow();
+        if (action.widget === 'open_profile') {
+          parts.push({ kind: 'open_profile' });
+          break;
+        }
         if (action.widget === 'connect_telegram') {
           const result = await channelChange(input, prefs, 'telegram', true, comingSoon);
           if (result.part) parts.push(result.part);

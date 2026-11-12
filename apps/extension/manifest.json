@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Roleground Autofill",
+  "description": "Review and fill forms from your saved Roleground profile. You stay in control of submission.",
+  "version": "0.1.0",
+  "minimum_chrome_version": "116",
+  "permissions": ["activeTab", "scripting", "sidePanel", "storage"],
+  "optional_permissions": ["webNavigation"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "side_panel": { "default_path": "panel/index.html" },
+  "action": { "default_title": "Open Roleground Autofill", "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png" } },
+  "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "192": "icons/icon-192.png" },
+  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'none';" }
+}

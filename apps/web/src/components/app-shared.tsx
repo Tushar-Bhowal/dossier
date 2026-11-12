@@ -1,5 +1,5 @@
 import * as React from "react";
-import { FileText, FolderKanban, House, Map, Mic, MousePointerClick, Plug, SquareKanban } from "lucide-react";
+import { FileText, FolderKanban, House, Map, Mic, MousePointerClick, Plug, SquareKanban, UserRound } from "lucide-react";
 
 export interface NavItem {
   title: string;
@@ -31,6 +31,11 @@ export const navGroups: NavGroup[] = [
         title: "Applications",
         path: "/applications",
         icon: <SquareKanban className="size-[18px]" />,
+      },
+      {
+        title: "My profile",
+        path: "/profile",
+        icon: <UserRound className="size-[18px]" />,
       },
       {
         title: "Resume Studio",

@@ -11,6 +11,7 @@
     "./roadmap": "./src/roadmap.ts",
     "./interview": "./src/interview.ts",
     "./autofill": "./src/autofill.ts",
+    "./profile": "./src/profile.ts",
     "./applications": "./src/applications.ts"
   },
   "scripts": {

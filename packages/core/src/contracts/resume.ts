@@ -20,9 +20,17 @@ export type FactSource = z.infer<typeof FactSource>;
 // Never put in a prompt.
 export const Contact = z.object({
   name: z.string().min(1).max(120),
+  firstName: z.string().max(80).optional(),
+  lastName: z.string().max(80).optional(),
   email: z.email().optional(),
   phone: z.string().max(40).optional(),
   location: z.string().max(120).optional(),
+  addressLine1: z.string().max(200).optional(),
+  addressLine2: z.string().max(200).optional(),
+  city: z.string().max(120).optional(),
+  state: z.string().max(120).optional(),
+  postalCode: z.string().max(30).optional(),
+  country: z.string().max(80).optional(),
   links: z.array(z.object({ label: z.string().max(40), url: z.url() })).max(5),
 });
 export type Contact = z.infer<typeof Contact>;

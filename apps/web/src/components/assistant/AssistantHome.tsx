@@ -21,6 +21,7 @@ import {
   RotateCcw,
   ShieldCheck,
   Trash2,
+  UserRound,
 } from "lucide-react";
 import { followUpDue, isClosed, isStale, nextInterview, toLocalDate, type ApplicationRecord } from "@roleground/core/applications";
 import { listApplications, listEmailUpdates } from "@/lib/api";
@@ -294,13 +295,13 @@ function Capabilities({ onPick }: { onPick: (fill: string) => void }) {
 }
 
 const PAGES = [
+  { href: "/profile?view=chat", icon: UserRound, title: "My profile", body: "Save your career facts through chat or manual fields. Use them to autofill applications." },
   { href: "/roadmaps", icon: MapIcon, title: "Roadmaps", body: "A step-by-step plan for any job or skill." },
   { href: "/interviews", icon: Mic, title: "Mock interviews", body: "Practise out loud and get a report on your answers." },
   { href: "/resumes", icon: FileText, title: "Resume Studio", body: "Build a resume from what you tell it, in any language." },
   { href: "/autofill", icon: MousePointerClick, title: "Autofill", body: "Fill job application forms from your profile." },
 ] as const;
 
-// The assistant can't act on these yet, so they're links rather than things to say.
 function AlsoInRoleground() {
   return (
     <section aria-labelledby="also-heading" className="flex flex-col gap-4">

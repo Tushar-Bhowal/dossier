@@ -9,6 +9,7 @@ import { SettingsProvider } from "@/components/settings/SettingsDialog";
 import { cn } from "@/lib/utils";
 
 function pageTitleFor(pathname: string): string {
+  if (pathname === "/profile") return "My profile";
   if (pathname === "/home") return "Home";
   if (pathname === "/applications") return "Applications";
   if (pathname === "/applications/bookmark") return "Save from any site";

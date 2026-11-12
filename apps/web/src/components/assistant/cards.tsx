@@ -389,6 +389,8 @@ export function PartView({ part, messageId, assistant }: { part: ChatPart; messa
       return <CalendarCard part={part} />;
     case "make_kit":
       return <MakeKitCard part={part} />;
+    case "open_profile":
+      return <LinkCard icon={<ArrowUpRight className="size-4" />} title="Update your profile" note="Add career facts in chat, edit fields or manage saved autofill answers." href="/profile?view=chat" action="Open profile" />;
     case "open_application":
       return <LinkCard icon={<ArrowUpRight className="size-4" />} title={part.label} note="Notes, interviews and history." href={applicationHref(part.applicationId)} action="Open" />;
     case "choices":
