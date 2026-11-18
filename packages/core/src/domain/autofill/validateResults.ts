@@ -12,6 +12,11 @@ const CAREER_KEYS = new Set([
   'grade',
   'languages',
   'skills',
+  'board',
+  'university',
+  'percentage',
+  'cgpa',
+  'gradingScale',
 ]);
 
 export function validateAiResult(

@@ -53,9 +53,18 @@ export async function writeOwnedAnswer(
       await col.insertOne(doc);
       return view(doc);
     }
+    const unset = Object.fromEntries(
+      ['section', 'academicLevel', 'aliases', 'options', 'topic', 'source']
+        .filter((key) => !(key in fields) || fields[key as keyof typeof fields] === undefined)
+        .map((key) => [key, '' as const]),
+    );
     const doc = await col.findOneAndUpdate(
       { _id: id, userId, version },
-      { $set: fields, $inc: { version: 1 } },
+      {
+        $set: fields,
+        $inc: { version: 1 },
+        ...(Object.keys(unset).length ? { $unset: unset } : {}),
+      },
       { returnDocument: 'after' },
     );
     return doc ? view(doc) : null;

@@ -13,6 +13,15 @@ function entryText(entry: Entry): string {
     `Grade: ${entry.grade || 'None'}`,
     `Link: ${entry.link || 'None'}`,
     `Credential ID: ${entry.credentialId || 'None'}`,
+    ...(entry.academic
+      ? [
+          `Academic level: ${entry.academic.level === 'class10' ? 'Class 10' : entry.academic.level === 'class12' ? 'Class 12' : 'College'}`,
+          `Board: ${entry.academic.board || 'None'}`,
+          `University: ${entry.academic.university || 'None'}`,
+          `Branch: ${entry.academic.branch || 'None'}`,
+          `Result: ${entry.academic.result ? (entry.academic.result.kind === 'percentage' ? `${entry.academic.result.value}%` : `${entry.academic.result.value} CGPA out of ${entry.academic.result.scale}`) : 'None'}`,
+        ]
+      : ['Structured academics: None']),
   ].join('\n');
 }
 

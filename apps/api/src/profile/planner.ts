@@ -81,6 +81,14 @@ export async function planProfileMessage(
       start: entry.start,
       end: entry.end,
       current: entry.current,
+      academic: entry.academic
+        ? {
+            ...entry.academic,
+            board: entry.academic.board ? safe(entry.academic.board) : undefined,
+            university: entry.academic.university ? safe(entry.academic.university) : undefined,
+            branch: entry.academic.branch ? safe(entry.academic.branch) : undefined,
+          }
+        : undefined,
     }))
     .filter((entry) => entry.title);
   const facts = profile.facts
@@ -163,7 +171,14 @@ export async function planProfileMessage(
       case 'upsert_entry': {
         const id = resolve(entryRefs, action.ref);
         const previous = profile.entries.find((entry) => entry.id === id);
-        const entry = { ...previous, ...action.entry, id };
+        const entry = {
+          ...previous,
+          ...action.entry,
+          id,
+          academic: action.entry.academic
+            ? { ...previous?.academic, ...action.entry.academic }
+            : previous?.academic,
+        };
         for (const key of ['org', 'place'] as const) {
           const value = entry[key];
           if (
@@ -176,6 +191,66 @@ export async function planProfileMessage(
               'ungrounded_plan',
               'That organization or location was not present in your message. Please clarify it or use the manual editor.',
             );
+        }
+        if (entry.academic) {
+          for (const key of ['board', 'university', 'branch'] as const) {
+            const value = entry.academic[key];
+            if (
+              value &&
+              value !== previous?.academic?.[key] &&
+              !normalized(action.quote).includes(normalized(value))
+            )
+              throw new AppError(
+                422,
+                'ungrounded_plan',
+                'That board, university or branch was not present in your message. Please provide it explicitly.',
+              );
+          }
+          const result = entry.academic.result;
+          const oldResult = previous?.academic?.result;
+          if (result) {
+            const numbers = new Set(
+              (action.quote.match(/(?<![\p{L}\p{N}])\d+(?:\.\d+)?/gu) ?? []).map(Number),
+            );
+            if (
+              !(oldResult?.kind === result.kind && oldResult.value === result.value) &&
+              !numbers.has(result.value)
+            )
+              throw new AppError(
+                422,
+                'ungrounded_plan',
+                'The academic score was not present in your message. Enter it explicitly without converting it.',
+              );
+            if (
+              oldResult?.kind !== result.kind &&
+              !(
+                result.kind === 'percentage'
+                  ? /%|\bpercent(?:age)?\b|प्रतिशत/i
+                  : /\b(?:cgpa|gpa)\b/i
+              ).test(action.quote)
+            )
+              throw new AppError(
+                422,
+                'ungrounded_plan',
+                'Specify whether this result is a percentage or CGPA. I cannot infer or convert it.',
+              );
+            if (
+              result.kind === 'cgpa' &&
+              !(oldResult?.kind === 'cgpa' && oldResult.scale === result.scale)
+            ) {
+              const scale = `${String(result.scale).replace('.', '\\.')}${Number.isInteger(result.scale) ? '(?:\\.0+)?' : '0*'}`;
+              const statedScale = new RegExp(
+                `(?:out\\s*of|/|scale(?:\\s+of)?|maximum(?:\\s+of)?)\\s*${scale}(?![\\d.])|(?<![\\d.])${scale}\\s*[- ]?point\\b`,
+                'i',
+              );
+              if (!numbers.has(result.scale) || !statedScale.test(action.quote))
+                throw new AppError(
+                  422,
+                  'ungrounded_plan',
+                  'Provide the CGPA maximum scale explicitly, for example “out of 10”. I cannot invent a scale.',
+                );
+            }
+          }
         }
         if (
           checkGrounding(

@@ -6,6 +6,8 @@ import {
   fieldContextText,
   fixedTopic,
   unsafeField,
+  companyQuestion,
+  normalizeQuestion,
 } from '@roleground/core/autofill';
 import { LlmCallError } from '@roleground/core';
 import { getOwnedProfile } from '../db/careerProfiles.js';
@@ -78,7 +80,11 @@ autofillRouter.get('/saved-answers', async (req, res) => {
 autofillRouter.put('/saved-answers', validateBody(SavedAnswerWrite), async (req, res) => {
   const body = req.body as SavedAnswerWrite;
   const field = { label: body.question, section: body.section };
-  if (unsafeField(fieldContextText(field)) || body.fieldType === 'file')
+  if (
+    unsafeField(fieldContextText(field)) ||
+    body.aliases?.some(unsafeField) ||
+    body.fieldType === 'file'
+  )
     throw new AppError(
       400,
       'unsupported_answer',
@@ -86,7 +92,24 @@ autofillRouter.put('/saved-answers', validateBody(SavedAnswerWrite), async (req,
     );
   const topic = fixedTopic(field) ?? body.topic;
   if (
+    body.aliases?.some(
+      (alias) => fixedTopic({ label: alias, section: body.section }) !== fixedTopic(field),
+    )
+  )
+    throw new AppError(
+      400,
+      'alias_topic_mismatch',
+      'Equivalent questions must refer to the same application topic.',
+    );
+  if (
+    body.aliases &&
+    new Set([body.question, ...body.aliases].map(normalizeQuestion)).size !==
+      body.aliases.length + 1
+  )
+    throw new AppError(400, 'duplicate_alias', 'Each equivalent question must be different.');
+  if (
     body.scope.kind !== 'site' &&
+    body.scope.kind !== 'form' &&
     ['salary', 'workAuthorization', 'sponsorship'].includes(topic ?? '') &&
     (!body.scope.country?.trim() || (topic === 'salary' && !body.scope.currency?.trim()))
   )
@@ -97,9 +120,7 @@ autofillRouter.put('/saved-answers', validateBody(SavedAnswerWrite), async (req,
     );
   if (
     body.scope.kind === 'global' &&
-    /why.*(join|work|company|employer|interest)|interest.*(company|employer|role)|motivation.*(company|employer|role)/i.test(
-      fieldContextText(field),
-    )
+    [fieldContextText(field), ...(body.aliases ?? [])].some(companyQuestion)
   )
     throw new AppError(
       400,
@@ -108,12 +129,10 @@ autofillRouter.put('/saved-answers', validateBody(SavedAnswerWrite), async (req,
     );
   const answer = await writeOwnedAnswer(req.userId!, { ...body, topic });
   if (!answer) {
-    res
-      .status(409)
-      .json({
-        code: 'version_conflict',
-        message: 'That answer changed elsewhere. Keep your wording and reload the saved answers.',
-      });
+    res.status(409).json({
+      code: 'version_conflict',
+      message: 'That answer changed elsewhere. Keep your wording and reload the saved answers.',
+    });
     return;
   }
   res.json(answer);

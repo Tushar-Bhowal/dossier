@@ -2,35 +2,32 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ProfileData,
   emptyProfile,
   profileData,
   type CareerProfile,
-  type Contact,
 } from '@roleground/core/profile';
 import { Check, LoaderCircle, Save } from 'lucide-react';
-import { getProfile, saveProfile, PROFILE_CHAT_KEY, PROFILE_KEY } from '@/lib/profile/api';
+import { getProfile, saveProfile, PROFILE_CHAT_KEY, PROFILE_KEY, PROFILE_DIRTY_KEY } from '@/lib/profile/api';
 import { cleanProfile } from '@/lib/profile/draft';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { ProfileChat } from './ProfileChat';
 import { ProfileEditor } from './ProfileEditor';
 import { SavedAnswers } from './SavedAnswers';
 
-type View = 'edit' | 'chat' | 'answers';
+type View = 'edit' | 'answers';
+type Destination = View | 'assistant';
 type Draft = { version: number; data: ProfileData; baseline: ProfileData };
 const views: { id: View; label: string }[] = [
   { id: 'edit', label: 'Edit manually' },
-  { id: 'chat', label: 'Chat' },
   { id: 'answers', label: 'Saved answers' },
 ];
-const isView = (value: string | null): value is View =>
-  value === 'edit' || value === 'chat' || value === 'answers';
+const isView = (value: string | null): value is View => value === 'edit' || value === 'answers';
 
 function draftFrom(profile: CareerProfile): Draft {
   const data = profileData(profile);
@@ -38,6 +35,7 @@ function draftFrom(profile: CareerProfile): Draft {
 }
 
 export function ProfileHome() {
+  const router = useRouter();
   const params = useSearchParams();
   const requested = params?.get('view') ?? null;
   const initialView = isView(requested) ? requested : 'edit';
@@ -53,9 +51,13 @@ export function ProfileHome() {
   const [name, setName] = React.useState('');
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState('');
-  const [pendingView, setPendingView] = React.useState<View | null>(null);
+  const [pendingView, setPendingView] = React.useState<Destination | null>(null);
   const [reloadOpen, setReloadOpen] = React.useState(false);
   const dirty = !!draft && JSON.stringify(draft.data) !== JSON.stringify(draft.baseline);
+  React.useEffect(() => {
+    client.setQueryData(PROFILE_DIRTY_KEY, dirty);
+    return () => { client.setQueryData(PROFILE_DIRTY_KEY, false); };
+  }, [client, dirty]);
   const current = profile.data;
 
   if (current && (!draft || (!dirty && draft.version !== current.version)))
@@ -75,11 +77,12 @@ export function ProfileHome() {
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
-  function activate(next: View) {
-    setView(next);
+  function activate(next: Destination) {
+    if (next === 'assistant') router.push('/home?profile=1');
+    else setView(next);
   }
 
-  function choose(next: View) {
+  function choose(next: Destination) {
     if (next === view || busy) return;
     if (dirty) setPendingView(next);
     else activate(next);
@@ -144,20 +147,6 @@ export function ProfileHome() {
     }
   }
 
-  function importContact(contact: Partial<Contact>) {
-    if (!draft || busy) return;
-    const additions = Object.fromEntries(
-      Object.entries(contact).filter(([, value]) =>
-        typeof value === 'string' ? value.trim() : Array.isArray(value) && value.length,
-      ),
-    );
-    setDraft({
-      ...draft,
-      data: { ...draft.data, contact: { ...draft.data.contact, ...additions } },
-    });
-    activate('edit');
-  }
-
   if (profile.isLoading)
     return (
       <div className="flex flex-col gap-5" role="status" aria-label="Loading profile">
@@ -192,14 +181,35 @@ export function ProfileHome() {
         <div>
           <h1 className="text-[32px] font-semibold tracking-[-0.035em]">My profile</h1>
           <p className="mt-2 max-w-3xl text-base leading-relaxed text-white/65">
-            One saved profile for your career facts and application forms. Update it here or through
-            chat; autofill reads the latest saved version.
+            One saved profile for your career facts, academics and application forms. Edit fields
+            here or update them through the main assistant; autofill reads the latest saved version.
           </p>
         </div>
-        <Button asChild variant="outline" className="h-11">
-          <Link href="/autofill">Set up autofill</Link>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline" className="h-11">
+            <Link
+              href="/home?profile=1"
+              onNavigate={(event) => {
+                if (dirty || busy) {
+                  event.preventDefault();
+                  if (!busy) setPendingView('assistant');
+                }
+              }}
+            >
+              Update with the assistant
+            </Link>
+          </Button>
+          <Button asChild variant="outline" className="h-11">
+            <Link href="/autofill">Set up autofill</Link>
+          </Button>
+        </div>
       </header>
+      {requested === 'chat' && (
+        <p className="rounded-lg border border-white/10 bg-[#111111] p-4 text-sm text-white/65">
+          Profile conversations now use the main assistant. Use “Update with the assistant” above to
+          continue, or edit your fields below.
+        </p>
+      )}
       {profile.isError && current && (
         <div
           role="alert"
@@ -215,8 +225,8 @@ export function ProfileHome() {
         <section className="mx-auto flex w-full max-w-2xl flex-col gap-4 rounded-lg border border-white/10 bg-[#111111] p-5 sm:p-7">
           <h2 className="text-xl font-semibold">Start with your name</h2>
           <p className="text-sm leading-relaxed text-white/65">
-            This creates your real, private profile. Next, add information through chat or enter it
-            manually. Your contact details stay out of AI requests.
+            This creates your real, private profile. Add details below or continue in the main
+            assistant. Your contact details stay out of AI requests.
           </p>
           <form className="flex flex-col gap-4" onSubmit={(event) => void start(event)}>
             <label className="text-sm font-medium" htmlFor="profile-name">
@@ -231,18 +241,6 @@ export function ProfileHome() {
                 onChange={(event) => setName(event.target.value)}
                 className="mt-1 h-11"
               />
-            </label>
-            <label className="text-sm font-medium">
-              Continue with
-              <select
-                value={view === 'chat' ? 'chat' : 'edit'}
-                disabled={busy}
-                onChange={(event) => activate(event.target.value as View)}
-                className="mt-1 h-11 w-full rounded-lg border border-white/15 bg-[#141414] px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              >
-                <option value="edit">Manual fields</option>
-                <option value="chat">Chat</option>
-              </select>
             </label>
             <Button type="submit" className="h-11 self-start" disabled={busy || !name.trim()}>
               {busy && <LoaderCircle className="size-4 animate-spin" />}
@@ -345,13 +343,6 @@ export function ProfileHome() {
                   </Button>
                 </div>
               </div>
-            </div>
-            <div className={view === 'chat' ? undefined : 'hidden'}>
-              <ProfileChat
-                profile={current}
-                blocked={dirty || busy}
-                onImportedContact={importContact}
-              />
             </div>
             <div className={view === 'answers' ? undefined : 'hidden'}>
               <SavedAnswers />

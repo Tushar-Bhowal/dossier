@@ -1,9 +1,9 @@
-import { fieldContextText, fixedTopic, unsafeField } from '@roleground/core/autofill';
+import { academicLevelFor, fieldContextText, fixedTopic, unsafeField } from '@roleground/core/autofill';
 import type { FieldType } from '@roleground/core/autofill';
 import type { FrameScan, ScannedField } from '../types';
 
-export interface LiveField { field: ScannedField; elements: HTMLElement[]; options: (HTMLOptionElement | HTMLInputElement)[]; container: Element; signature: string; initial: string; lastWritten?: string }
-export interface PageSession { token: string; nonce: string; href: string; fields: Map<string, LiveField> }
+export interface LiveField { field: ScannedField; elements: HTMLElement[]; options: (HTMLOptionElement | HTMLInputElement)[]; container: Element; formRoot: Element; signature: string; initial: string; lastWritten?: string }
+export interface PageSession { token: string; nonce: string; href: string; identityStamp: string; fields: Map<string, LiveField> }
 export let session: PageSession | null = null;
 
 function text(element: Element | null): string {
@@ -89,7 +89,7 @@ export function signature(live: LiveField): string {
   const labels = live.field.type === 'radio' || live.field.type === 'checkbox' ? live.elements.map(labelFor) : first instanceof HTMLSelectElement ? [...first.options].filter((option) => !option.disabled && option.value !== '').map((option) => option.textContent?.trim() ?? '') : live.field.options;
   const controls = live.elements.map((element) => [element.tagName, element.getAttribute('type'), element.getAttribute('name'), ['radio', 'checkbox'].includes(live.field.type) ? (element as HTMLInputElement).value : undefined]);
   const nativeOptions = first instanceof HTMLSelectElement ? [...first.options].map((option) => [option.value, option.textContent?.trim(), option.disabled, option.parentElement instanceof HTMLOptGroupElement && option.parentElement.disabled]) : undefined;
-  return JSON.stringify([live.field.type, labelFor(first), first.getAttribute('type'), first.getAttribute('name'), first.getAttribute('autocomplete'), first.getAttribute('maxlength'), first.getAttribute('aria-controls'), labels, controls, nativeOptions, groupLabel(live.container), live.elements.map(helpFor)]);
+  return JSON.stringify([live.field.type, labelFor(first), first.getAttribute('type'), first.getAttribute('name'), first.getAttribute('autocomplete'), first.getAttribute('maxlength'), first.getAttribute('aria-controls'), labels, controls, nativeOptions, groupLabel(live.container), live.elements.map(helpFor), live.formRoot.id]);
 }
 
 export function valid(live: LiveField): boolean {
@@ -97,7 +97,7 @@ export function valid(live: LiveField): boolean {
   if (!first) return false;
   const section = groupLabel(live.container);
   const context = { label: ['radio', 'checkbox'].includes(live.field.type) && live.elements.length > 1 ? section || labelFor(first) : labelFor(first), section, helpText: helpFor(first) };
-  return !!session && session.href === location.href && !unsafeField(fieldContextText(context)) && fixedTopic(context) === fixedTopic(live.field) && live.elements.every((element) => element.isConnected && groupElement(element) === live.container && displayed(element) && !(element as HTMLInputElement).disabled && (!(element as HTMLInputElement).readOnly || live.field.type === 'combobox')) && signature(live) === live.signature;
+  return !!session && session.href === location.href && session.identityStamp === identityStamp() && !unsafeField(fieldContextText(context)) && fixedTopic(context) === fixedTopic(live.field) && live.elements.every((element) => element.isConnected && actualForm(element) === live.formRoot && groupElement(element) === live.container && displayed(element) && !(element as HTMLInputElement).disabled && (!(element as HTMLInputElement).readOnly || live.field.type === 'combobox')) && signature(live) === live.signature;
 }
 
 function allControls(root: Document | ShadowRoot): HTMLElement[] {
@@ -109,9 +109,57 @@ function allControls(root: Document | ShadowRoot): HTMLElement[] {
   return result;
 }
 
+function identityStamp(): string {
+  return JSON.stringify([document.title.slice(0, 300), [...document.querySelectorAll<HTMLElement>('h1,h2,[role="heading"][aria-level="1"],[role="heading"][aria-level="2"],[itemprop="hiringOrganization"],[itemprop="legalName"],[data-testid="company-name"]')].filter(displayed).slice(0, 24).map((element) => text(element).slice(0, 300))]);
+}
+
+function actualForm(element: HTMLElement): Element {
+  let current: Element | null = element;
+  while (current) {
+    const form = (current as HTMLInputElement).form ?? current.closest('form,[role="form"]');
+    if (form) return form;
+    const root = current.getRootNode(); current = root instanceof ShadowRoot ? root.host : null;
+  }
+  return document.body;
+}
+
+function formIdentity(fields: ScannedField[], state: PageSession): Pick<FrameScan, 'title' | 'companyHints' | 'forms'> {
+  const values = fields.map((field) => field.value.trim()).filter((value) => value.length >= 2).sort((a, b) => b.length - a.length);
+  const withoutValues = (value: string) => {
+    let result = value.replace(/https?:\/\/\S+/gi, '').replace(/\s+/g, ' ').trim();
+    for (const current of values) result = result.replace(new RegExp(current.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '');
+    return result.replace(/\s+/g, ' ').trim().slice(0, 200);
+  };
+  const title = withoutValues(document.title) || 'Application form';
+  const headings = [...document.querySelectorAll<HTMLElement>('h1,h2,[role="heading"][aria-level="1"],[role="heading"][aria-level="2"]')].filter(displayed).slice(0, 12).map((heading) => withoutValues(text(heading)));
+  const explicit = [...document.querySelectorAll<HTMLElement>('[itemprop="hiringOrganization"],[itemprop="legalName"],[data-testid="company-name"]')].filter(displayed).slice(0, 8).map((element) => withoutValues(text(element)));
+  const inferred = [title, ...headings].flatMap((heading) => {
+    const match = heading.match(/^(?:apply (?:to|at)|careers at|join (?:the team at )?|company\s*[:–-]|organi[sz]ation\s*[:–-])\s*(.{2,120})$/i) ?? heading.match(/^(.{2,120}?)\s+(?:careers|job application|employment application)$/i);
+    return match?.[1] ? [match[1]] : [];
+  });
+  const companyHints = [...new Set([...explicit, ...inferred].map((value) => value.trim().replace(/[|–-]\s*(?:apply|application|careers).*$/i, '').trim()).filter((value) => value.length >= 2 && value.length <= 120 && !/^(?:google forms?|microsoft forms?|forms?|workday|greenhouse|lever|job application|application|careers|apply|our team|us)$/i.test(value)))].slice(0, 6);
+  const roots = new Map<Element, ScannedField[]>();
+  for (const field of fields) { const root = actualForm(state.fields.get(field.id)!.elements[0]!); const existing = roots.get(root) ?? []; existing.push(field); roots.set(root, existing); }
+  const forms = [...roots].map(([root, members], index) => {
+    const heading = [...root.querySelectorAll<HTMLElement>('h1,h2,[role="heading"],legend')].filter(displayed).find((element) => !element.closest('fieldset') && actualForm(element) === root);
+    const formTitle = heading ? withoutValues(text(heading)) || title : title;
+    const rawIdentity = [root.id, heading ? text(heading) : '', document.title].join(' ').toLocaleLowerCase('en');
+    const redactedIdentity = values.some((value) => rawIdentity.includes(value.toLocaleLowerCase('en')));
+    const identity = JSON.stringify([withoutValues(root.id).slice(0, 120), formTitle, title, companyHints, members.map((field) => [withoutValues(field.label), withoutValues(field.section ?? ''), field.type, field.options, field.academicLevel])]);
+    const id = `f${index + 1}`;
+    members.forEach((field) => { field.formId = id; field.formTitle = formTitle; });
+    return { id, title: formTitle, identity, ambiguous: redactedIdentity || !!(location.search || location.hash) };
+  });
+  for (const form of forms) {
+    if (forms.filter((other) => other.identity === form.identity).length > 1) form.ambiguous = true;
+    fields.filter((field) => field.formId === form.id).forEach((field) => { field.formAmbiguous = form.ambiguous; });
+  }
+  return { title, companyHints, forms };
+}
+
 export async function scan(token: string, frameId: number): Promise<FrameScan> {
   const nonce = crypto.randomUUID();
-  const state: PageSession = { token, nonce, href: location.href, fields: new Map() };
+  const state: PageSession = { token, nonce, href: location.href, identityStamp: '', fields: new Map() };
   session = state;
   const controls = allControls(document).filter(displayed);
   const used = new Set<HTMLElement>();
@@ -160,13 +208,15 @@ export async function scan(token: string, frameId: number): Promise<FrameScan> {
       label: (type === 'radio' || type === 'checkbox') && elements.length > 1 ? section || label : label,
       section: section || undefined, group: `${frameId}:${groups.get(group)}`, groupLabel: section || 'Form details',
       frameId, host: location.hostname, value: '', required: elements.some((item) => (item as HTMLInputElement).required || item.getAttribute('aria-required') === 'true'),
+      formKey: '', formTitle: '', formId: '', formAmbiguous: false,
       ...(options ? { options } : {}), helpText: helpFor(element) || undefined,
       autocomplete: element.getAttribute('autocomplete') ?? undefined,
       multiple: type === 'checkbox' && elements.length > 1 || element instanceof HTMLSelectElement && element.multiple,
       ...((element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) && element.maxLength > 0 ? { maxLength: element.maxLength } : {}),
     };
+    field.academicLevel = academicLevelFor(field);
     if (field.id.length > 40) { unsupported.push(`${label}: this frame identifier cannot be represented safely.`); continue; }
-    const live: LiveField = { field, elements, options: optionNodes, container: group, signature: '', initial: '' };
+    const live: LiveField = { field, elements, options: optionNodes, container: group, formRoot: actualForm(element), signature: '', initial: '' };
     live.signature = signature(live);
     live.initial = valueOf(live);
     field.value = live.initial;
@@ -175,5 +225,8 @@ export async function scan(token: string, frameId: number): Promise<FrameScan> {
     fields.push(field);
   }
   const frameOrigins = [...document.querySelectorAll<HTMLIFrameElement>('iframe[src]')].flatMap((frame) => { try { const url = new URL(frame.src, location.href); return /^https?:$/.test(url.protocol) && url.origin !== location.origin ? [url.origin] : []; } catch { return []; } });
-  return { nonce, href: location.href, host: location.hostname, title: document.title.slice(0, 200), fields, frameOrigins: [...new Set(frameOrigins)], context: '', unsupported: [...new Set(unsupported)] };
+  const identity = formIdentity(fields, state);
+  if (identity.forms.some((form) => form.ambiguous)) unsupported.push('Some forms lack a distinct identity. Confirm the company before saving or reusing company/form answers there.');
+  state.identityStamp = identityStamp();
+  return { nonce, href: location.href, host: location.hostname, ...identity, fields, frameOrigins: [...new Set(frameOrigins)], context: '', unsupported: [...new Set(unsupported)] };
 }

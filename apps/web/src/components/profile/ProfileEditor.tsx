@@ -3,6 +3,7 @@
 import * as React from 'react';
 import {
   EntryKind,
+  AcademicLevel,
   type Contact,
   type Entry,
   type Fact,
@@ -50,6 +51,11 @@ const kindLabels: Record<Entry['kind'], string> = {
   achievement: 'Achievement',
   other: 'Other experience',
 };
+const academicLabels: Record<AcademicLevel, string> = {
+  class10: 'Class 10',
+  class12: 'Class 12',
+  college: 'College qualification',
+};
 
 export function ProfileEditor({
   data,
@@ -62,7 +68,7 @@ export function ProfileEditor({
   disabled?: boolean;
   privateOnly?: boolean;
 }) {
-  const [entryKind, setEntryKind] = React.useState<Entry['kind']>('job');
+  const [entryKind, setEntryKind] = React.useState<Entry['kind'] | AcademicLevel>('job');
   const [remove, setRemove] = React.useState<{
     type: 'entry' | 'fact';
     id: string;
@@ -327,7 +333,8 @@ export function ProfileEditor({
               {data.entries.map((entry) => (
                 <details key={entry.id} open className="rounded-lg border border-white/10 p-4">
                   <summary className="cursor-pointer text-base font-semibold">
-                    {kindLabels[entry.kind]} · {entry.title || 'New entry'}
+                    {entry.academic ? academicLabels[entry.academic.level] : kindLabels[entry.kind]}{' '}
+                    · {entry.title || 'New entry'}
                   </summary>
                   <div className="mt-4 grid gap-3 sm:grid-cols-2">
                     {(
@@ -341,7 +348,17 @@ export function ProfileEditor({
                       ] as const
                     ).map(([key, label, max]) => (
                       <label key={key} className="text-sm font-medium">
-                        {label}
+                        {key === 'title' && entry.academic
+                          ? entry.academic.level === 'college'
+                            ? 'Degree / qualification'
+                            : 'Qualification'
+                          : key === 'org' && entry.academic
+                            ? entry.academic.level === 'college'
+                              ? 'College / institution'
+                              : 'School name'
+                            : key === 'grade' && entry.academic
+                              ? 'Legacy free-text grade (optional)'
+                              : label}
                         <Input
                           value={entry[key] ?? ''}
                           type={key === 'link' ? 'url' : 'text'}
@@ -368,11 +385,11 @@ export function ProfileEditor({
                       />
                     </label>
                     <label className="text-sm font-medium">
-                      End date (YYYY or YYYY-MM)
+                      {entry.academic ? 'Passing year (YYYY)' : 'End date (YYYY or YYYY-MM)'}
                       <Input
                         value={entry.end ?? ''}
-                        placeholder="2025-03"
-                        maxLength={7}
+                        placeholder={entry.academic ? '2025' : '2025-03'}
+                        maxLength={entry.academic ? 4 : 7}
                         disabled={disabled || entry.current}
                         onChange={(event) =>
                           changeEntry(entry.id, { end: event.target.value || undefined })
@@ -396,6 +413,172 @@ export function ProfileEditor({
                       Current / ongoing
                     </label>
                   </div>
+                  {entry.kind === 'education' && (
+                    <div className="mt-4 flex flex-col gap-4 rounded-lg border border-white/10 p-4">
+                      <label className="text-sm font-medium">
+                        Academic level
+                        <select
+                          value={entry.academic?.level ?? ''}
+                          className={`${select} mt-1`}
+                          disabled={disabled}
+                          onChange={(event) =>
+                            changeEntry(entry.id, {
+                              academic: event.target.value
+                                ? { ...entry.academic, level: event.target.value as AcademicLevel }
+                                : undefined,
+                            })
+                          }
+                        >
+                          <option value="">General education / legacy record</option>
+                          {AcademicLevel.options.map((level) => (
+                            <option key={level} value={level}>
+                              {academicLabels[level]}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      {entry.academic ? (
+                        <>
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            {(['board', 'university', 'branch'] as const)
+                              .filter((key) =>
+                                key === 'board'
+                                  ? entry.academic?.level !== 'college' || entry.academic.board
+                                  : entry.academic?.level === 'college' || entry.academic?.[key],
+                              )
+                              .map((key) => (
+                                <label key={key} className="text-sm font-medium">
+                                  {key === 'board'
+                                    ? 'Board'
+                                    : key === 'university'
+                                      ? 'University'
+                                      : 'Branch / specialization'}
+                                  <Input
+                                    value={entry.academic?.[key] ?? ''}
+                                    maxLength={160}
+                                    disabled={disabled}
+                                    className="mt-1 h-11"
+                                    onChange={(event) => {
+                                      if (entry.academic)
+                                        changeEntry(entry.id, {
+                                          academic: {
+                                            ...entry.academic,
+                                            [key]: event.target.value || undefined,
+                                          },
+                                        });
+                                    }}
+                                  />
+                                </label>
+                              ))}
+                            <label className="text-sm font-medium">
+                              Result format
+                              <select
+                                value={entry.academic.result?.kind ?? ''}
+                                className={`${select} mt-1`}
+                                disabled={disabled}
+                                onChange={(event) => {
+                                  if (entry.academic)
+                                    changeEntry(entry.id, {
+                                      academic: {
+                                        ...entry.academic,
+                                        result:
+                                          event.target.value === 'percentage'
+                                            ? { kind: 'percentage', value: NaN }
+                                            : event.target.value === 'cgpa'
+                                              ? { kind: 'cgpa', value: NaN, scale: NaN }
+                                              : undefined,
+                                      },
+                                    });
+                                }}
+                              >
+                                <option value="">No structured result</option>
+                                <option value="percentage">Percentage</option>
+                                <option value="cgpa">CGPA with explicit scale</option>
+                              </select>
+                            </label>
+                            {entry.academic.result && (
+                              <label className="text-sm font-medium">
+                                {entry.academic.result.kind === 'percentage'
+                                  ? 'Percentage (0–100)'
+                                  : 'CGPA score'}
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  max={
+                                    entry.academic.result.kind === 'percentage'
+                                      ? 100
+                                      : Number.isFinite(entry.academic.result.scale)
+                                        ? entry.academic.result.scale
+                                        : undefined
+                                  }
+                                  step="any"
+                                  value={
+                                    Number.isFinite(entry.academic.result.value)
+                                      ? entry.academic.result.value
+                                      : ''
+                                  }
+                                  disabled={disabled}
+                                  className="mt-1 h-11"
+                                  onChange={(event) => {
+                                    if (entry.academic?.result)
+                                      changeEntry(entry.id, {
+                                        academic: {
+                                          ...entry.academic,
+                                          result: {
+                                            ...entry.academic.result,
+                                            value: event.target.valueAsNumber,
+                                          },
+                                        },
+                                      });
+                                  }}
+                                />
+                              </label>
+                            )}
+                            {entry.academic.result?.kind === 'cgpa' && (
+                              <label className="text-sm font-medium">
+                                CGPA maximum scale
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  max={100}
+                                  step="any"
+                                  value={
+                                    Number.isFinite(entry.academic.result.scale)
+                                      ? entry.academic.result.scale
+                                      : ''
+                                  }
+                                  disabled={disabled}
+                                  className="mt-1 h-11"
+                                  onChange={(event) => {
+                                    if (entry.academic?.result?.kind === 'cgpa')
+                                      changeEntry(entry.id, {
+                                        academic: {
+                                          ...entry.academic,
+                                          result: {
+                                            ...entry.academic.result,
+                                            scale: event.target.valueAsNumber,
+                                          },
+                                        },
+                                      });
+                                  }}
+                                />
+                              </label>
+                            )}
+                          </div>
+                          <p className="text-xs leading-relaxed text-white/55">
+                            Use the result as issued by your institution. Enter the CGPA scale
+                            explicitly; Roleground does not convert it to a percentage. Existing
+                            free-text grades remain unchanged.
+                          </p>
+                        </>
+                      ) : (
+                        <p className="text-xs text-white/55">
+                          Choose a level to add structured academic details. Existing grades are not
+                          converted automatically.
+                        </p>
+                      )}
+                    </div>
+                  )}
                   <div className="mt-4 flex flex-col gap-3">{factFields(entry.id)}</div>
                   <div className="mt-4 flex flex-wrap gap-2">
                     <Button
@@ -436,7 +619,9 @@ export function ProfileEditor({
                 <select
                   aria-label="New entry type"
                   value={entryKind}
-                  onChange={(event) => setEntryKind(event.target.value as Entry['kind'])}
+                  onChange={(event) =>
+                    setEntryKind(event.target.value as Entry['kind'] | AcademicLevel)
+                  }
                   className={`${select} w-auto`}
                   disabled={disabled}
                 >
@@ -445,6 +630,13 @@ export function ProfileEditor({
                       {kindLabels[kind]}
                     </option>
                   ))}
+                  <optgroup label="Structured academics">
+                    {AcademicLevel.options.map((level) => (
+                      <option key={level} value={level}>
+                        {academicLabels[level]}
+                      </option>
+                    ))}
+                  </optgroup>
                 </select>
                 <Button
                   type="button"
@@ -456,7 +648,25 @@ export function ProfileEditor({
                       ...data,
                       entries: [
                         ...data.entries,
-                        { id: crypto.randomUUID(), kind: entryKind, title: '', current: false },
+                        AcademicLevel.safeParse(entryKind).success
+                          ? {
+                              id: crypto.randomUUID(),
+                              kind: 'education',
+                              title:
+                                entryKind === 'class10'
+                                  ? 'Class 10'
+                                  : entryKind === 'class12'
+                                    ? 'Class 12'
+                                    : '',
+                              current: false,
+                              academic: { level: entryKind as AcademicLevel },
+                            }
+                          : {
+                              id: crypto.randomUUID(),
+                              kind: entryKind as Entry['kind'],
+                              title: '',
+                              current: false,
+                            },
                       ],
                     })
                   }

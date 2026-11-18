@@ -22,6 +22,19 @@ export const ProfileData = CareerProfile.omit({ version: true, updatedAt: true }
           path: ['entries', index, 'id'],
         });
       entries.add(entry.id);
+      if (entry.academic && entry.kind !== 'education')
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Academic details belong to an education entry',
+          path: ['entries', index, 'academic'],
+        });
+      const result = entry.academic?.result;
+      if (result?.kind === 'cgpa' && result.value > result.scale)
+        ctx.addIssue({
+          code: 'custom',
+          message: 'CGPA cannot exceed its grading scale',
+          path: ['entries', index, 'academic', 'result', 'value'],
+        });
       if (entry.link && !HttpUrl.safeParse(entry.link).success)
         ctx.addIssue({
           code: 'custom',

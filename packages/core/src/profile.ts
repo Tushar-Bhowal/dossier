@@ -1,6 +1,9 @@
 export * from './contracts/profile.js';
 export {
   CareerProfile,
+  AcademicLevel,
+  AcademicResult,
+  AcademicDetails,
   Contact,
   Entry,
   EntryKind,

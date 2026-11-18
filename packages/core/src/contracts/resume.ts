@@ -35,6 +35,20 @@ export const Contact = z.object({
 });
 export type Contact = z.infer<typeof Contact>;
 
+export const AcademicLevel = z.enum(['class10', 'class12', 'college']);
+export type AcademicLevel = z.infer<typeof AcademicLevel>;
+export const AcademicResult = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('percentage'), value: z.number().min(0).max(100) }),
+  z.object({ kind: z.literal('cgpa'), value: z.number().min(0), scale: z.number().positive().max(100) }),
+]);
+export const AcademicDetails = z.object({
+  level: AcademicLevel,
+  board: z.string().trim().max(160).optional(),
+  university: z.string().trim().max(160).optional(),
+  branch: z.string().trim().max(160).optional(),
+  result: AcademicResult.optional(),
+});
+
 export const Entry = z.object({
   id: Id,
   kind: EntryKind,
@@ -44,6 +58,7 @@ export const Entry = z.object({
   start: YearMonth.optional(),
   end: YearMonth.optional(),
   current: z.boolean(),
+  academic: AcademicDetails.optional(),
   // As the user writes it: "8.6 CGPA", "87%", "First class".
   grade: z.string().max(30).optional(),
   // Certificate, project repo, publication — printed and clickable.

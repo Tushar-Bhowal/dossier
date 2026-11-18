@@ -1,9 +1,10 @@
 import { CareerProfile, sanitizeCareerText } from '@roleground/core/profile';
-import { AutofillAiResponse, FormContext, SavedAnswer, SavedAnswerWrite, FieldDescriptor, answerSignature, fieldContextText, findSavedAnswer, fixedTopic, localMatch, optionIndexes, unsafeField, validateAiResult, type FieldResult, type ProfileKey } from '@roleground/core/autofill';
+import { AutofillAiResponse, SavedAnswer, FieldDescriptor, academicLevelConflict, academicLevelFor, answerSignature, fieldContextText, findSavedAnswer, fixedTopic, localMatch, normalizeQuestion, optionIndexes, unsafeField, validateAiResult, type FieldResult, type ProfileKey } from '@roleground/core/autofill';
 import { api, ApiFailure } from './api';
 import { settings, saveConnection, saveResume, trustedStorage } from './storage';
-import { EDUCATION_KEYS, JOB_KEYS, profileValues } from './profileValues';
-import { apiOrigin, permissionPattern, type Candidate, type ExtensionState, type FillOutcome, type FrameScan, type PageWrite, type PrepareInput, type ScanSnapshot, type WorkerRequest, type WorkerResponse } from './types';
+import { compatibleRecords, EDUCATION_KEYS, JOB_KEYS, profileValues, recordChoiceKey } from './profileValues';
+import { confirmedContext, createAnswerReview, formKeyFor } from './answerReview';
+import { apiOrigin, permissionPattern, type AnswerReview, type AnswerReviewResponse, type AnswerSaveOutcome, type Candidate, type ExtensionState, type FillOutcome, type FrameScan, type PageRead, type PageWrite, type PrepareInput, type ScanSnapshot, type WorkerRequest, type WorkerResponse } from './types';
 
 let profile: CareerProfile | null = null;
 let answers: SavedAnswer[] = [];
@@ -12,14 +13,18 @@ let candidates: Candidate[] = [];
 let aiProblem: string | null = null;
 let boundTab: number | undefined;
 let busy = false;
+let answerReview: AnswerReview | null = null;
+let preparedContext = '';
+let academicSelections = new Map<string, NonNullable<Candidate['field']['academicLevel']>>();
+const dismissedReviews = new Set<string>();
 void trustedStorage();
 void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
-chrome.action.onClicked.addListener((tab) => { boundTab = tab.id; snapshot = null; candidates = []; void chrome.storage.session.set({ authorizedTab: tab.id }); });
-chrome.tabs.onRemoved.addListener((id) => { if (boundTab === id) { boundTab = undefined; snapshot = null; candidates = []; } });
+chrome.action.onClicked.addListener((tab) => { boundTab = tab.id; snapshot = null; candidates = []; answerReview = null; void chrome.storage.session.set({ authorizedTab: tab.id }); });
+chrome.tabs.onRemoved.addListener((id) => { if (boundTab === id) { boundTab = undefined; snapshot = null; candidates = []; answerReview = null; } });
 
 async function state(): Promise<ExtensionState> {
   const config = await settings();
-  return { origin: config.origin, connected: !!config.token, profile, answers, scan: snapshot, candidates, aiProblem, ...(config.resume ? { resume: { name: config.resume.name, size: config.resume.size } } : {}) };
+  return { origin: config.origin, connected: !!config.token, profile, answers, scan: snapshot, candidates, answerReview, aiProblem, ...(config.resume ? { resume: { name: config.resume.name, size: config.resume.size } } : {}) };
 }
 
 async function refresh(): Promise<void> {
@@ -41,8 +46,70 @@ async function page<T>(frameId: number, message: object): Promise<T> {
 async function current(token: string): Promise<ScanSnapshot> {
   if (!snapshot || snapshot.token !== token) throw new Error('This review expired. Scan the page again.');
   const tab = await chrome.tabs.get(snapshot.tabId);
-  if (tab.url !== snapshot.url) { snapshot = null; candidates = []; throw new Error('The page changed. Scan it again.'); }
+  if (tab.url !== snapshot.url) { snapshot = null; candidates = []; answerReview = null; throw new Error('The page changed. Scan it again.'); }
   return snapshot;
+}
+
+async function readBound(scan: ScanSnapshot): Promise<PageRead> {
+  await current(scan.token);
+  const readNonce = crypto.randomUUID();
+  const values: FillOutcome[] = [];
+  for (const frame of scan.frames) {
+    const result = await page<PageRead>(frame.frameId, { kind: 'read', readNonce });
+    if (result.readNonce !== readNonce || !Array.isArray(result.values)) throw new Error('This page review expired. Read the form again.');
+    const known = scan.fields.filter((field) => field.frameId === frame.frameId);
+    if (result.values.length !== known.length || result.values.some((value) => !known.some((field) => field.id === value.id)) || new Set(result.values.map((value) => value.id)).size !== known.length) throw new Error('The form changed. Scan it again.');
+    values.push(...result.values);
+  }
+  return { readNonce, values };
+}
+
+function reviewScan(scan: ScanSnapshot): ScanSnapshot {
+  return { ...scan, fields: scan.fields.map((field) => academicSelections.has(field.id) ? { ...field, academicLevel: academicSelections.get(field.id) } : field) };
+}
+
+function dismiss(fingerprint: string): void {
+  dismissedReviews.add(fingerprint);
+  if (dismissedReviews.size > 100) dismissedReviews.delete(dismissedReviews.values().next().value!);
+}
+
+async function saveReviewedAnswers(message: Extract<WorkerRequest, { kind: 'saveAnswers' }>): Promise<AnswerReviewResponse> {
+  const scan = await current(message.scanToken);
+  const review = answerReview;
+  if (!review || review.id !== message.reviewId || review.scanToken !== scan.token) throw new Error('Read the form again before saving answers.');
+  if (!Array.isArray(message.fields) || !message.fields.length || message.fields.length > review.rows.length || new Set(message.fields).size !== message.fields.length) throw new Error('Select the answers you want to save.');
+  const selected = message.fields.map((id) => { const row = review.rows.find((item) => item.fieldId === id); if (!row) throw new Error('An answer is no longer in this review.'); return row; });
+  if (new Set(selected.map((row) => answerSignature(row.write))).size !== selected.length) throw new Error('Two selected fields share the same reusable question and scope. Select one answer for that question.');
+  let latest = await readBound(scan);
+  const changed = () => selected.some((row) => { const value = latest.values.find((item) => item.id === row.fieldId); return !value || value.status === 'missing' || value.value !== row.answer; });
+  if (changed()) {
+    answerReview = await createAnswerReview(reviewScan(scan), latest.values, latest.readNonce, answers, review.context, review.scope, dismissedReviews);
+    return { review: answerReview, values: latest.values, outcomes: [], changed: true, message: 'The page answers changed. Review the refreshed values and confirm again. Missing fields require another scan.' };
+  }
+  dismiss(review.fingerprint);
+  const outcomes: AnswerSaveOutcome[] = [];
+  for (const row of selected) {
+    try {
+      latest = await readBound(scan);
+      const actual = latest.values.find((value) => value.id === row.fieldId);
+      if (!actual || actual.status === 'missing' || actual.value !== row.answer) {
+        answerReview = await createAnswerReview(reviewScan(scan), latest.values, latest.readNonce, answers, review.context, review.scope, dismissedReviews);
+        return { review: answerReview, values: latest.values, outcomes, changed: true, message: 'An answer changed during saving. Saved outcomes are listed below. Review the remaining current values and confirm again.' };
+      }
+      if (row.write.version === 0 && answers.length >= 500) throw new Error('Your 500-answer library is full. Remove an old answer in My profile, then retry this item.');
+      const saved = SavedAnswer.parse(await api('/autofill/saved-answers', 'PUT', row.write));
+      answers = [...answers.filter((answer) => answer.id !== saved.id), saved];
+      outcomes.push({ fieldId: row.fieldId, question: row.question, status: 'saved' });
+    } catch (error) {
+      outcomes.push({ fieldId: row.fieldId, question: row.question, status: 'failed', message: error instanceof Error ? error.message : 'This answer could not be saved.' });
+    }
+  }
+  const savedIds = new Set(outcomes.filter((outcome) => outcome.status === 'saved').map((outcome) => outcome.fieldId));
+  const failedIds = new Set(outcomes.filter((outcome) => outcome.status === 'failed').map((outcome) => outcome.fieldId));
+  const remaining = review.rows.filter((row) => failedIds.has(row.fieldId));
+  if (remaining.length) answerReview = { ...review, rows: remaining };
+  else { dismiss(review.fingerprint); answerReview = null; }
+  return { review: answerReview, values: latest.values, outcomes, message: `${savedIds.size} selected answers saved. ${outcomes.filter((outcome) => outcome.status === 'failed').length} failed. Unselected answers were not saved.` };
 }
 
 async function scanPage(): Promise<ExtensionState> {
@@ -81,10 +148,12 @@ async function scanPage(): Promise<ExtensionState> {
   const frames = results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []);
   const top = frames.find((frame) => frame.frameId === 0);
   if (!top) throw new Error('This website blocks extension access. Open its application form in a regular tab and try again.');
-  snapshot = { token, tabId, url: active.url, host: new URL(active.url).hostname, title: top.data.title, fields: frames.flatMap((frame) => frame.data.fields), context: top.data.context, unsupported: frames.flatMap((frame) => frame.data.unsupported), frameOrigins: [...new Set(frames.flatMap((frame) => frame.data.frameOrigins))].filter((origin) => !frames.some((frame) => { try { return new URL(frame.data.href).origin === origin; } catch { return false; } })), frames: frames.map((frame) => ({ frameId: frame.frameId, nonce: frame.data.nonce, href: frame.data.href, documentId: frame.documentId })) };
+  const identities = new Map(await Promise.all(frames.flatMap((frame) => frame.data.forms.map(async (form) => [`${frame.frameId}:${form.id}`, await formKeyFor(frame.data.href, form.identity)] as const))));
+  const formKey = await formKeyFor(active.url, JSON.stringify(top.data.forms.map((form) => form.identity)));
+  snapshot = { token, tabId, url: active.url, host: new URL(active.url).hostname, title: top.data.title, formKey, companyHints: [...new Set(frames.flatMap((frame) => frame.data.companyHints))].slice(0, 6), fields: frames.flatMap((frame) => frame.data.fields.map((field) => ({ ...field, formKey: identities.get(`${frame.frameId}:${field.formId}`)! }))), context: top.data.context, unsupported: frames.flatMap((frame) => frame.data.unsupported), frameOrigins: [...new Set(frames.flatMap((frame) => frame.data.frameOrigins))].filter((origin) => !frames.some((frame) => { try { return new URL(frame.data.href).origin === origin; } catch { return false; } })), frames: frames.map((frame) => ({ frameId: frame.frameId, nonce: frame.data.nonce, href: frame.data.href, documentId: frame.documentId })) };
   if (blockedFrames || results.some((result) => result.status === 'rejected')) snapshot.unsupported.push('Some embedded documents were inaccessible. Grant their listed origins or complete those sections manually.');
   snapshot.frameOrigins = [...new Set([...snapshot.frameOrigins, ...blockedOrigins])];
-  candidates = []; aiProblem = null;
+  candidates = []; aiProblem = null; answerReview = null; academicSelections.clear();
   return state();
 }
 
@@ -96,30 +165,35 @@ function resolved(id: string, key: ProfileKey, text: string, field: Candidate['f
 
 async function prepare(input: PrepareInput): Promise<ExtensionState> {
   const scan = await current(input.scanToken);
-  const context = FormContext.parse(input.context);
+  const context = confirmedContext(input.context, scan.formKey);
   if (typeof input.jobDescription !== 'string' || input.jobDescription.length > 20_000 || !input.records || typeof input.records !== 'object') throw new Error('Review the form context and record choices.');
   await refresh();
   const career = profile!;
   const config = await settings();
   const inferredKeys = new Map(candidates.flatMap((candidate) => candidate.profileKey ? [[candidate.field.id, candidate.profileKey] as const] : []));
+  const selectedLevels = new Map<string, NonNullable<Candidate['field']['academicLevel']>>();
   const recordFor = (field: Candidate['field'], key: ProfileKey): string | undefined => {
     const kind = JOB_KEYS.has(key) ? 'job' : EDUCATION_KEYS.has(key) ? 'education' : undefined;
     if (!kind) return undefined;
-    const same = scan.fields.filter((other) => other.group === field.group && (localMatch(other) ?? candidates.find((candidate) => candidate.field.id === other.id)?.profileKey ?? inferredKeys.get(other.id)) === key);
-    const id = input.overrides?.[field.id] || (same.length <= 1 ? input.records[`${field.group}:${kind}`] : undefined);
-    return career.entries.some((entry) => entry.id === id && entry.kind === kind) ? id : undefined;
+    const same = scan.fields.filter((other) => other.group === field.group && academicLevelFor(other) === academicLevelFor(field) && (localMatch(other) ?? candidates.find((candidate) => candidate.field.id === other.id)?.profileKey ?? inferredKeys.get(other.id)) === key);
+    const compatible = compatibleRecords(career, field, key);
+    const id = input.overrides?.[field.id] || (same.length <= 1 ? input.records[recordChoiceKey(field, key)] || (kind === 'education' && academicLevelFor(field) && !academicLevelConflict(field) && compatible.length === 1 ? compatible[0]!.id : undefined) : undefined);
+    return compatible.some((entry) => entry.id === id) ? id : undefined;
   };
   candidates = scan.fields.map((field): Candidate => {
     if (unsafeField(fieldContextText(field))) return { field, result: blank(field.id, 'unsupported') };
-    const saved = findSavedAnswer(field, answers, field.host, context);
-    if (saved && (!field.options || optionIndexes(saved.answer, field))) return { field, result: { id: field.id, kind: 'saved', savedAnswerId: saved.id, text: saved.answer } };
+    const key = localMatch(field) ?? inferredKeys.get(field.id);
+    const record = key && (JOB_KEYS.has(key) || EDUCATION_KEYS.has(key)) ? recordFor(field, key) : undefined;
+    const level = record && key && EDUCATION_KEYS.has(key) && !academicLevelConflict(field) ? career.entries.find((entry) => entry.id === record)?.academic?.level : undefined;
+    if (level) selectedLevels.set(field.id, level);
+    const effectiveField = level ? { ...field, academicLevel: level } : field;
+    const saved = findSavedAnswer(effectiveField, answers, field.host, { ...context, formKey: field.formAmbiguous ? undefined : field.formKey });
+    if (saved && (!field.options || optionIndexes(saved.answer, field))) return { field, profileKey: key, result: { id: field.id, kind: 'saved', savedAnswerId: saved.id, text: saved.answer }, note: normalizeQuestion(saved.question) !== normalizeQuestion(field.label) ? `Uses your confirmed equivalent question: “${saved.question}”.` : undefined };
     const topic = fixedTopic(field);
     if (topic) return { field, result: { id: field.id, kind: 'blank', reason: 'fixed_topic', topic }, note: 'Enter your own answer. Save it with a scope to reuse it.' };
     if (field.type === 'file') return { field, result: config.resume && /resume|curriculum vitae|\bcv\b/i.test(field.label) ? { id: field.id, kind: 'file', fileName: config.resume.name } : blank(field.id, 'unsupported'), note: 'PDF files are attached only to fields identified as a resume or CV.' };
-    const key = localMatch(field) ?? inferredKeys.get(field.id);
     if (key) {
-      const record = recordFor(field, key);
-      if ((JOB_KEYS.has(key) || EDUCATION_KEYS.has(key)) && !record) return { field, profileKey: key, result: blank(field.id), note: 'Choose the job or education record for this field.' };
+      if ((JOB_KEYS.has(key) || EDUCATION_KEYS.has(key)) && !record) return { field, profileKey: key, result: blank(field.id), note: `Choose a compatible ${academicLevelFor(field) ?? 'job or education'} record. Structure older academic grades in My profile first.` };
       const value = profileValues(career, record)[key];
       return { field, profileKey: key, result: value ? resolved(field.id, key, value, field) : blank(field.id), note: value ? undefined : 'This detail is not saved in your profile.' };
     }
@@ -144,6 +218,8 @@ async function prepare(input: PrepareInput): Promise<ExtensionState> {
             const record = recordFor(candidate.field, result.key);
             if ((JOB_KEYS.has(result.key) || EDUCATION_KEYS.has(result.key)) && !record) { candidate.note = 'Choose a saved record for this field.'; continue; }
             const value = profileValues(career, record)[result.key];
+            const level = record && EDUCATION_KEYS.has(result.key) && !academicLevelConflict(candidate.field) ? career.entries.find((entry) => entry.id === record)?.academic?.level : undefined;
+            if (level) selectedLevels.set(candidate.field.id, level);
             candidate.result = value ? resolved(candidate.field.id, result.key, value, candidate.field) : blank(candidate.field.id);
           } else if (result.kind === 'answer') candidate.result = { ...result, factIds: result.factIds };
           else if (result.kind === 'option') { candidate.result = { id: result.id, kind: 'option', indexes: result.indexes }; candidate.factIds = result.factIds; }
@@ -158,9 +234,12 @@ async function prepare(input: PrepareInput): Promise<ExtensionState> {
   for (const candidate of candidates) {
     const key = candidate.profileKey;
     if (!key || !JOB_KEYS.has(key) && !EDUCATION_KEYS.has(key)) continue;
-    const repeated = candidates.filter((other) => other.field.group === candidate.field.group && other.profileKey === key).length > 1;
-    if (repeated && !input.overrides?.[candidate.field.id]) { candidate.result = blank(candidate.field.id); candidate.note = 'Choose a saved record explicitly for this repeated field, then refresh review.'; }
+    const repeated = candidates.filter((other) => other.field.group === candidate.field.group && academicLevelFor(other.field) === academicLevelFor(candidate.field) && other.profileKey === key).length > 1;
+    if (repeated && !input.overrides?.[candidate.field.id]) { candidate.result = blank(candidate.field.id); selectedLevels.delete(candidate.field.id); candidate.note = 'Choose a saved record explicitly for this repeated field, then refresh review.'; }
   }
+  preparedContext = JSON.stringify(context);
+  academicSelections = selectedLevels;
+  answerReview = null;
   return state();
 }
 
@@ -172,23 +251,34 @@ async function handle(message: WorkerRequest): Promise<unknown> {
     if (!await chrome.permissions.contains({ origins: [permissionPattern(origin)] })) throw new Error('Allow access to your Roleground server before connecting.');
     const saved = await api<unknown>('/autofill/profile', 'GET', undefined, { origin, token });
     profile = saved === null ? null : CareerProfile.parse(saved);
-    await saveConnection(origin, token); answers = []; snapshot = null; candidates = []; aiProblem = null;
+    await saveConnection(origin, token); answers = []; snapshot = null; candidates = []; aiProblem = null; answerReview = null; academicSelections.clear(); dismissedReviews.clear();
     await refresh(); return state();
   }
-  if (message.kind === 'disconnect') { await chrome.storage.local.clear(); await chrome.storage.session.remove('authorizedTab'); boundTab = undefined; profile = null; answers = []; snapshot = null; candidates = []; aiProblem = null; return state(); }
+  if (message.kind === 'disconnect') { await chrome.storage.local.clear(); await chrome.storage.session.remove('authorizedTab'); boundTab = undefined; profile = null; answers = []; snapshot = null; candidates = []; aiProblem = null; answerReview = null; academicSelections.clear(); dismissedReviews.clear(); return state(); }
   if (message.kind === 'scan') return scanPage();
   if (message.kind === 'prepare') return prepare(message.input);
   if (message.kind === 'resume') { await saveResume(message.resume); return state(); }
-  if (message.kind === 'saveAnswer') {
-    const answer = SavedAnswerWrite.parse(message.answer);
-    const duplicate = answers.find((item) => answerSignature(item) === answerSignature(answer));
-    if (duplicate && (answer.id !== duplicate.id || answer.version !== duplicate.version)) throw new Error('This saved answer already exists. Refresh the review before updating it.');
-    await api('/autofill/saved-answers', 'PUT', answer); await refresh(); return state();
-  }
+  if (message.kind === 'dismissReview') { if (answerReview?.id === message.reviewId) { dismiss(answerReview.fingerprint); answerReview = null; } return state(); }
+  if (message.kind === 'saveAnswers') return saveReviewedAnswers(message);
   const scan = await current(message.scanToken);
   if (message.kind === 'focus') { const field = scan.fields.find((item) => item.id === message.id); if (!field) throw new Error('Field unavailable.'); await page(field.frameId, { kind: 'focus', id: field.id }); return null; }
-  if (message.kind === 'read') return (await Promise.all(scan.frames.map((frame) => page<FillOutcome[]>(frame.frameId, { kind: 'read' })))).flat();
+  if (message.kind === 'read') return (await readBound(scan)).values;
+  if (message.kind === 'reviewAnswers') {
+    await refresh();
+    const reading = await readBound(scan);
+    const previousReview = answerReview;
+    const dismissed = new Set(dismissedReviews);
+    if (previousReview) dismissed.delete(previousReview.fingerprint);
+    answerReview = await createAnswerReview(reviewScan(scan), reading.values, reading.readNonce, answers, message.context, message.scope, dismissed);
+    if (answerReview && previousReview && dismissedReviews.has(previousReview.fingerprint) && answerReview.fingerprint === previousReview.fingerprint) {
+      answerReview.rows = answerReview.rows.filter((row) => previousReview.rows.some((previous) => previous.fieldId === row.fieldId));
+      if (!answerReview.rows.length) answerReview = null;
+    }
+    return { review: answerReview, values: reading.values, outcomes: [], message: answerReview ? undefined : message.scope === 'form' && scan.fields.some((field) => field.formAmbiguous) ? 'This form identity is uncertain. Confirm the company and choose company scope before saving those answers. Your filled form stays as it is.' : 'There are no new eligible answers to save in this review. Your filled form stays as it is.' } satisfies AnswerReviewResponse;
+  }
   if (message.kind === 'fill') {
+    if (JSON.stringify(confirmedContext(message.context, scan.formKey)) !== preparedContext) throw new Error('Company or form context changed. Refresh the answer review before filling.');
+    answerReview = null;
     if (!Array.isArray(message.fields) || !message.fields.length || message.fields.length > scan.fields.length || new Set(message.fields.map((field) => field.id)).size !== message.fields.length) throw new Error('Select the fields to fill.');
     const config = await settings();
     const writes = message.fields.map((choice): PageWrite & { frameId: number } => {

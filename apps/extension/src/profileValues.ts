@@ -1,8 +1,19 @@
 import type { CareerProfile } from '@roleground/core/profile';
 import type { ProfileKey } from '@roleground/core/autofill';
+import { academicLevelFor } from '@roleground/core/autofill';
+import type { ScannedField } from './types';
 
 export const JOB_KEYS = new Set<ProfileKey>(['currentTitle', 'currentCompany', 'yearsExperience']);
-export const EDUCATION_KEYS = new Set<ProfileKey>(['school', 'degree', 'fieldOfStudy', 'graduationYear', 'grade']);
+export const EDUCATION_KEYS = new Set<ProfileKey>(['school', 'degree', 'fieldOfStudy', 'graduationYear', 'grade', 'board', 'university', 'percentage', 'cgpa', 'gradingScale']);
+
+export function recordChoiceKey(field: ScannedField, key: ProfileKey): string {
+  return `${field.group}:${JOB_KEYS.has(key) ? 'job' : `education:${academicLevelFor(field) ?? 'any'}`}`;
+}
+
+export function compatibleRecords(profile: CareerProfile, field: ScannedField, key: ProfileKey) {
+  const level = academicLevelFor(field);
+  return profile.entries.filter((entry) => JOB_KEYS.has(key) ? entry.kind === 'job' : entry.kind === 'education' && (!level || entry.academic?.level === level));
+}
 
 export function profileValues(profile: CareerProfile, recordId?: string): Partial<Record<ProfileKey, string>> {
   const contact = profile.contact;
@@ -20,6 +31,10 @@ export function profileValues(profile: CareerProfile, recordId?: string): Partia
     otherLink: contact.links.find((item) => !/linkedin|github|portfolio|personal|website/i.test(item.label))?.url,
     currentTitle: job?.title, currentCompany: job?.org,
     school: education?.org, degree: education?.title, graduationYear: education?.end?.slice(0, 4), grade: education?.grade,
+    board: education?.academic?.board, university: education?.academic?.university, fieldOfStudy: education?.academic?.branch,
+    percentage: education?.academic?.result?.kind === 'percentage' ? String(education.academic.result.value) : undefined,
+    cgpa: education?.academic?.result?.kind === 'cgpa' ? String(education.academic.result.value) : undefined,
+    gradingScale: education?.academic?.result?.kind === 'cgpa' ? String(education.academic.result.scale) : undefined,
     languages: profile.languages.join(', '), skills: profile.skills.map((skill) => skill.name).join(', '),
     nationality: profile.personal?.nationality, dateOfBirth: profile.personal?.dateOfBirth,
   };

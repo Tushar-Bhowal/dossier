@@ -1,17 +1,23 @@
-"use client";
+'use client';
 
-import * as React from "react";
-import Image from "next/image";
-import { usePathname } from "next/navigation";
-import { MessageSquareText, Trash2, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { cn } from "@/lib/utils";
-import { Composer, type ComposerHandle } from "./Composer";
-import { Thread } from "./Thread";
-import { useAssistant } from "./useAssistant";
+import * as React from 'react';
+import Image from 'next/image';
+import { usePathname } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
+import { INLINE_PROFILE_DRAFT_KEY } from '@/lib/profile/api';
+import { COMPOSER_DRAFT_KEY } from './useComposerDraft';
+import { MessageSquareText, Trash2, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { cn } from '@/lib/utils';
+import { Composer, type ComposerHandle } from './Composer';
+import { Thread } from './Thread';
+import { useAssistant } from './useAssistant';
 
-const PanelContext = React.createContext<{ open: boolean; setOpen: (open: boolean) => void }>({ open: false, setOpen: () => {} });
+const PanelContext = React.createContext<{ open: boolean; setOpen: (open: boolean) => void }>({
+  open: false,
+  setOpen: () => {},
+});
 
 export function useAssistantPanel() {
   return React.useContext(PanelContext);
@@ -19,26 +25,46 @@ export function useAssistantPanel() {
 
 function isTyping(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
-  return !!el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
+  return !!el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
 }
 
 export function AssistantProvider({ children }: { children: React.ReactNode }) {
+  const client = useQueryClient();
+  React.useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      const privateDirty = client.getQueriesData({ queryKey: INLINE_PROFILE_DRAFT_KEY }).some(([, draft]) => !!draft);
+      const composerDirty = client.getQueriesData<{ text: string; attachment: string | null; contact: unknown }>({ queryKey: COMPOSER_DRAFT_KEY }).some(([, draft]) => !!(draft?.text.trim() || draft?.attachment || draft?.contact));
+      const answerDirty = client.getQueriesData<{ dirty: boolean }>({ queryKey: ['saved-answer-editor'] }).some(([, draft]) => !!draft?.dirty);
+      if (privateDirty || composerDirty || answerDirty)
+        event.preventDefault();
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [client]);
   const [open, setOpen] = React.useState(false);
-  const pathname = usePathname() ?? "";
-  const onHome = pathname === "/home";
+  const pathname = usePathname() ?? '';
+  const onHome = pathname === '/home';
   const value = React.useMemo(() => ({ open: open && !onHome, setOpen }), [open, onHome]);
 
   // "/" opens the assistant, except on Applications, where it has always meant "search".
   React.useEffect(() => {
     if (onHome) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target) || pathname.startsWith("/applications")) return;
+      if (
+        e.key !== '/' ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        isTyping(e.target) ||
+        pathname.startsWith('/applications')
+      )
+        return;
       if (document.querySelector('[role="dialog"]')) return;
       e.preventDefault();
       setOpen(true);
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   }, [onHome, pathname]);
 
   return (
@@ -52,7 +78,7 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
 
 function AssistantLauncher() {
   const { open, setOpen } = useAssistantPanel();
-  const pathname = usePathname() ?? "";
+  const pathname = usePathname() ?? '';
   if (open) return null;
   return (
     <button
@@ -63,8 +89,10 @@ function AssistantLauncher() {
     >
       <MessageSquareText className="size-5" aria-hidden />
       Ask Roleground
-      {!pathname.startsWith("/applications") && (
-        <kbd className="ml-0.5 hidden rounded border border-white/30 px-1.5 text-[12px] font-semibold text-white/85 sm:inline">/</kbd>
+      {!pathname.startsWith('/applications') && (
+        <kbd className="ml-0.5 hidden rounded border border-white/30 px-1.5 text-[12px] font-semibold text-white/85 sm:inline">
+          /
+        </kbd>
       )}
     </button>
   );
@@ -79,31 +107,38 @@ function AssistantPanel() {
 
   const close = React.useCallback(() => {
     setOpen(false);
-    requestAnimationFrame(() => document.getElementById("assistant-launcher")?.focus());
+    requestAnimationFrame(() => document.getElementById('assistant-launcher')?.focus());
   }, [setOpen]);
 
   React.useEffect(() => {
     composer.current?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !document.querySelector('[role="dialog"], [role="alertdialog"]')) close();
+      if (e.key === 'Escape' && !document.querySelector('[role="dialog"], [role="alertdialog"]'))
+        close();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   }, [close]);
 
   return (
     <aside
       aria-label="Roleground assistant"
       className={cn(
-        "fixed inset-0 z-40 flex flex-col bg-[#0e0e0e] md:inset-y-0 md:right-0 md:left-auto md:w-[420px] md:border-l md:border-white/10",
-        "md:shadow-[-30px_0_80px_-20px_rgba(0,0,0,0.9)] motion-safe:animate-in motion-safe:slide-in-from-right motion-safe:duration-200",
+        'fixed inset-0 z-40 flex flex-col bg-[#0e0e0e] md:inset-y-0 md:right-0 md:left-auto md:w-[420px] md:border-l md:border-white/10',
+        'md:shadow-[-30px_0_80px_-20px_rgba(0,0,0,0.9)] motion-safe:animate-in motion-safe:slide-in-from-right motion-safe:duration-200',
       )}
     >
       <header className="flex h-14 shrink-0 items-center gap-2.5 border-b border-white/[0.08] px-4">
         <Image src="/logo.png" alt="" width={24} height={24} className="size-6 rounded-md" />
         <h2 className="flex-1 text-[15px] font-semibold text-white">Ask Roleground</h2>
         {assistant.messages.length > 0 && (
-          <Button variant="ghost" size="icon-sm" aria-label="Clear conversation" title="Clear conversation" onClick={() => setClearing(true)}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Clear conversation"
+            title="Clear conversation"
+            onClick={() => setClearing(true)}
+          >
             <Trash2 className="size-4" />
           </Button>
         )}
@@ -116,7 +151,8 @@ function AssistantPanel() {
           <div className="flex flex-col gap-2 pt-2">
             <p className="text-[15px] font-semibold text-white">What happened?</p>
             <p className="text-sm font-medium leading-relaxed text-white/60">
-              &ldquo;Stripe moved me to round 2 on Thursday at 4&rdquo;, &ldquo;remind me an hour before interviews&rdquo;, or paste a recruiter email.
+              &ldquo;Stripe moved me to round 2 on Thursday at 4&rdquo;, &ldquo;remind me an hour
+              before interviews&rdquo;, or paste a recruiter email.
             </p>
           </div>
         ) : (
@@ -124,7 +160,19 @@ function AssistantPanel() {
         )}
       </div>
       <div className="shrink-0 border-t border-white/[0.06] p-3">
-        <Composer ref={composer} id="assistant-panel-composer" busy={assistant.busy} onSend={(t, a) => void assistant.send(t, a)} placeholder="Tell me what happened…" />
+        <Composer
+          ref={composer}
+          id="assistant-panel-composer"
+          busy={assistant.busy}
+          profileMode={assistant.profileMode}
+          onProfileMode={assistant.setProfileMode}
+          onSend={(t, a) => void assistant.send(t, a)}
+          placeholder={
+            assistant.profileMode
+              ? 'Describe your career or academic update…'
+              : 'Tell me what happened…'
+          }
+        />
       </div>
       <ConfirmDialog
         open={clearing}

@@ -45,6 +45,8 @@ export interface PlannerInput {
   history: ChatTurn[];
   now: Date;
   step: (text: string) => void;
+  sanitize?: (text: string) => string;
+  skipLinkFetch?: boolean;
 }
 
 export interface Planned {
@@ -99,6 +101,7 @@ function settingsLine(prefs: NotificationPrefs, channels: ChannelState): string 
 // Redact → one AI call → a validated plan. Our code, not the model, decides what happens with it.
 export async function planMessage(input: PlannerInput): Promise<Planned> {
   const tz = input.prefs.timezone;
+  const sanitize = input.sanitize ?? ((text: string) => text);
   // Redacted together so a link in the message and the same link in the attachment share a placeholder.
   const combined = redact(input.attachment ? `${input.text}${ATTACHMENT_SEPARATOR}${input.attachment}` : input.text);
   const [safeText = '', safeAttachment] = combined.text.split(ATTACHMENT_SEPARATOR);
@@ -115,7 +118,7 @@ export async function planMessage(input: PlannerInput): Promise<Planned> {
   const meetingLinks = typed.filter(([, url]) => isMeetingLink(url)).map(([token]) => token);
   const jobLinks = typed.filter(([, url]) => !isMeetingLink(url)).map(([token]) => token);
   const typedLinks = typed.filter(([, url]) => !isMeetingLink(url)).slice(0, MAX_LINKS_READ);
-  if (typedLinks.length) {
+  if (typedLinks.length && !input.skipLinkFetch) {
     input.step('Reading the job page');
     const previews = await Promise.all(typedLinks.map(([, url]) => readJobPage(url)));
     typedLinks.forEach(([token], i) => {
@@ -129,7 +132,7 @@ export async function planMessage(input: PlannerInput): Promise<Planned> {
   const rows = aliasRecords(input.records);
   const weekday = new Intl.DateTimeFormat('en-GB', { timeZone: tz, weekday: 'long' }).format(input.now);
   const time = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(input.now);
-  const history = input.history.map((t) => ({ ...t, text: redact(t.text).text }));
+  const history = input.history.map((t) => ({ ...t, text: sanitize(redact(t.text).text) }));
 
   input.step('Understanding');
   // flash-lite, not flash: on the free key flash allows only 20 requests a day (C0 spike, 2026-10-07),
@@ -141,13 +144,13 @@ export async function planMessage(input: PlannerInput): Promise<Planned> {
       today: `${weekday} ${localDateIn(tz, input.now)}`,
       time,
       timeZone: tz,
-      settings: settingsLine(input.prefs, input.channels),
-      rows: rows.map((r) => applicationRow(r, tz, input.now)),
-      page: pageLine(input.page, rows),
+      settings: sanitize(settingsLine(input.prefs, input.channels)),
+      rows: rows.map((r) => sanitize(redact(applicationRow(r, tz, input.now)).text)),
+      page: sanitize(redact(pageLine(input.page, rows)).text),
       history,
-      message: safeText.trim(),
-      attachment: safeAttachment?.trim(),
-      linkFacts,
+      message: sanitize(safeText.trim()),
+      attachment: safeAttachment ? sanitize(safeAttachment.trim()) : undefined,
+      linkFacts: linkFacts.map((fact) => sanitize(redact(fact).text)),
     }),
     schema: ChatPlan,
     maxOutputTokens: 2048,

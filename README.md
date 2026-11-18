@@ -243,17 +243,26 @@ changes, `rm -rf apps/web/.next` first.
 
 Start the local app with `npm run dev -w @roleground/web` and sign in. Open **My profile**
 (`/profile`) and save your name to create your real profile. Edit contact details, experience,
-education, projects, facts, skills and personal details manually, or use **Chat** to describe
-changes. Chat proposes a before/after preview; only **Apply changes** updates your saved profile.
+education, projects, facts, skills and personal details manually. Use **Update my profile** in the
+Home or sidebar conversation to describe changes; the profile page has no separate chat tab.
+The same conversation shows a before/after preview; **Apply changes** saves confirmed proposals.
 Resume imports are read locally for review before sending sanitized career text. Private details
 and application answers use direct input cards and stay out of model context. Review prose before
 sending it: automated redaction cannot recognize every identifying phrase.
 
 Both editing modes use the same versioned MongoDB profile. Conflicting edits preserve the local
-draft for resolution. **Saved answers** holds your own question/answer wording with a website,
-employer, country or currency scope. Matching requires the same question, field type and offered
-options. Employer motivation answers require an employer or website scope; salary and work
-permission answers require compatible context. Saved answers never enter AI prompts.
+draft for resolution. Class 10, Class 12 and college records include school/college, board or
+university, qualification, branch, passing year and percentage or CGPA with its explicit scale.
+Scores are never converted automatically. Existing generic education entries remain readable.
+Inline private, imported-contact, composer and saved-answer drafts stay in user-scoped browser
+memory across sidebar closure and route changes; signing out clears that account data.
+
+**Saved answers** holds your own wording with employer, particular-form, explicit global or legacy
+website scope. Exact matching checks question, field type, offered options, academic level and
+country/currency context. You can explicitly confirm equivalent question labels in the editor.
+Confirmed employer matches take priority, followed by exact form and explicit global matches.
+Company-specific or protected legacy site answers need verified context before reuse. Saved-answer
+lookup and storage make no model calls; optional drafting is a separate explicit action.
 
 Open **Extension** (`/autofill`) to create a 30-day connection token, then follow the
 [extension installation instructions](apps/extension/README.md). From the repository root:
@@ -269,6 +278,15 @@ storage. The extension preserves existing values unless you allow replacement an
 values the website retained. It never clicks Submit or advances an application step. Rescan after
 new fields or steps appear. Inaccessible frames, closed shadow roots and unsupported custom
 controls need manual input; compatibility with every website is not guaranteed.
+
+The extension suggests a company from bounded form headings and lets you confirm or correct it.
+Different actual forms get distinct fingerprints without persisting full URLs, query strings or
+fragments. Ambiguous form identities require confirmed company scope. After filling or reading
+current form answers, an optional review explains future reuse and offers **Save selected answers**
+and **Don't save**. Declining leaves the application unchanged and stores no reusable answers.
+Only checked actual answers are saved, after fresh readback; changed values require confirmation
+again. Individual save outcomes expose conflicts or partial failures. Source company/form metadata
+is visible in My profile. No model-training pipeline is created.
 
 MongoDB indexes are created by the existing API database initialization. New collections are
 `careerProfiles`, `savedAnswers` and `extensionConnections`; daily AI counters share `usage`.

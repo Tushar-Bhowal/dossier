@@ -1,4 +1,42 @@
 import type { FieldDescriptor, FixedTopic, ProfileKey } from '../../contracts/autofill.js';
+import type { AcademicLevel } from '../../contracts/resume.js';
+
+function academicLevels(
+  field: Pick<FieldDescriptor, 'label' | 'section' | 'helpText' | 'academicLevel'>,
+): AcademicLevel[] {
+  const text = fieldContextText(field);
+  const levels: AcademicLevel[] = [];
+  if (
+    /\b(?:class\s*(?:10|x)|10th|tenth|ssc|matriculation|secondary school)\b/i.test(text) &&
+    !/higher secondary|senior secondary/i.test(text)
+  )
+    levels.push('class10');
+  if (
+    /\b(?:class\s*(?:12|xii)|12th|twelfth|hsc|higher secondary|senior secondary|intermediate)\b/i.test(
+      text,
+    )
+  )
+    levels.push('class12');
+  if (
+    /\b(?:college|university|graduation|undergraduate|postgraduate|bachelor|master|degree|b\.?tech|m\.?tech|b\.?sc|m\.?sc)\b/i.test(
+      text,
+    )
+  )
+    levels.push('college');
+  if (field.academicLevel) levels.push(field.academicLevel);
+  return [...new Set(levels)];
+}
+export function academicLevelConflict(
+  field: Pick<FieldDescriptor, 'label' | 'section' | 'helpText' | 'academicLevel'>,
+): boolean {
+  return academicLevels(field).length > 1;
+}
+export function academicLevelFor(
+  field: Pick<FieldDescriptor, 'label' | 'section' | 'helpText' | 'academicLevel'>,
+): AcademicLevel | undefined {
+  const levels = academicLevels(field);
+  return levels.length === 1 ? levels[0] : undefined;
+}
 
 const TOPICS: [RegExp, FixedTopic][] = [
   [/salary|compensation|\bctc\b|\blpa\b|pay expectation|expected.*pay/i, 'salary'],
@@ -28,9 +66,14 @@ export function fixedTopic(
 }
 
 export function unsafeField(label: string): boolean {
-  return /password|passcode|\botp\b|one.?time.*(code|password)|security.*(code|answer)|captcha|credit.?card|debit.?card|card.?number|\bcvv\b|\bcvc\b|bank.*account|routing.?number|\biban\b|social security|\bssn\b|aadhaar|aadhar|passport.*number/i.test(
-    label,
-  ) || /\bconsent\b|\b(?:agree|accept)\b.*\b(?:terms|privacy|policy)\b|\b(?:terms|privacy policy)\b.*\b(?:agree|accept)\b/i.test(label);
+  return (
+    /password|passcode|\botp\b|one.?time.*(code|password)|security.*(code|answer)|captcha|credit.?card|debit.?card|card.?number|\bcvv\b|\bcvc\b|bank.*account|routing.?number|\biban\b|social security|\bssn\b|aadhaar|aadhar|passport.*number/i.test(
+      label,
+    ) ||
+    /\bconsent\b|\b(?:agree|accept)\b.*\b(?:terms|privacy|policy)\b|\b(?:terms|privacy policy)\b.*\b(?:agree|accept)\b/i.test(
+      label,
+    )
+  );
 }
 
 const AUTO: Record<string, ProfileKey> = {
@@ -83,6 +126,22 @@ export function localMatch(field: FieldDescriptor): ProfileKey | undefined {
   if (AUTO[auto]) return AUTO[auto];
   if (field.type === 'email') return 'email';
   if (field.type === 'tel') return 'phone';
+  if (
+    academicLevelFor(field) ||
+    /board|university|cgpa|percentage|grading scale/i.test(field.label)
+  ) {
+    if (/\bboard\b/i.test(field.label)) return 'board';
+    if (/\buniversity\b/i.test(field.label)) return 'university';
+    if (/grading scale|maximum (?:c?gpa)|out of/i.test(field.label)) return 'gradingScale';
+    if (/\bc?gpa\b/i.test(field.label)) return 'cgpa';
+    if (/percent(?:age)?|marks.*%|%.*marks/i.test(field.label)) return 'percentage';
+    if (/field of study|major|speciali[sz]ation|branch|stream/i.test(field.label))
+      return 'fieldOfStudy';
+    if (/passing year|year of passing|graduation year|year of graduation/i.test(field.label))
+      return 'graduationYear';
+    if (/\b(?:school|college|institution)\b/i.test(field.label)) return 'school';
+    if (/\b(?:degree|qualification)\b/i.test(field.label)) return 'degree';
+  }
   const label = field.label
     .replace(/\*/g, '')
     .replace(/\((required|optional)\)/gi, '')

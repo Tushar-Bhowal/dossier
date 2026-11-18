@@ -20,6 +20,7 @@ export const CHAT_ANSWERS = ['today', 'upcoming', 'follow_ups', 'quiet', 'status
 export const CHAT_CHANNELS = ['telegram', 'webpush', 'email', 'whatsapp', 'sms'] as const;
 
 export const ChatAction = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('update_profile') }),
   z.object({
     type: z.literal('create_application'),
     company: z.string().max(120),
@@ -102,6 +103,7 @@ export const CHAT_PAGES = ['home', 'applications', 'kits', 'resumes', 'assistant
 export type ChatPageName = (typeof CHAT_PAGES)[number];
 
 export const ChatRequest = z.object({
+  intent: z.literal('profile').optional(),
   text: z.string().trim().max(4000),
   attachments: z.array(z.object({ kind: z.literal('paste'), text: z.string().trim().min(1).max(20_000) })).max(1).default([]),
   page: z
@@ -127,6 +129,7 @@ export type ChatActionState = 'done' | 'undone' | 'awaiting_confirm' | 'cancelle
 
 // The cards a reply can carry. The assistant only chooses among these; it never writes markup or links.
 export type ChatPart =
+  | { kind: 'profile_update'; proposalId?: string; privateInput?: boolean }
   | { kind: 'open_profile' }
   | { kind: 'done'; actionId?: string; text: string; applicationId?: string; state: ChatActionState }
   | { kind: 'confirm_delete'; actionId: string; applicationId: string; label: string; state: ChatActionState }

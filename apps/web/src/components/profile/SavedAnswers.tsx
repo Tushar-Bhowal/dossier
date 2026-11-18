@@ -11,12 +11,14 @@ import {
   type SavedAnswerInput,
 } from '@roleground/core/autofill';
 import { Plus, Trash2 } from 'lucide-react';
+import { AcademicLevel } from '@roleground/core/profile';
 import { ANSWERS_KEY, listSavedAnswers, removeAnswer, saveAnswer } from '@/lib/profile/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useMe } from '@/hooks/use-me';
 
 const blank = (): SavedAnswerInput => ({
   question: '',
@@ -24,6 +26,13 @@ const blank = (): SavedAnswerInput => ({
   fieldType: 'text',
   scope: { kind: 'global' },
 });
+type EditorState = {
+  selected: SavedAnswer | null;
+  draft: SavedAnswerInput;
+  dirty: boolean;
+  notice?: string;
+};
+const emptyEditor = (): EditorState => ({ selected: null, draft: blank(), dirty: false });
 const selectClass =
   'mt-1 h-11 w-full rounded-lg border border-white/15 bg-[#141414] px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary';
 const topicLabel: Record<string, string> = {
@@ -41,25 +50,36 @@ const topicLabel: Record<string, string> = {
 
 export function SavedAnswers() {
   const client = useQueryClient();
+  const { data: user } = useMe();
+  const editorKey = ['saved-answer-editor', user?.id ?? 'signed-out'];
+  const editorQuery = useQuery({
+    queryKey: editorKey,
+    queryFn: emptyEditor,
+    enabled: false,
+    initialData: emptyEditor,
+    gcTime: Infinity,
+  });
+  const editor = editorQuery.data;
+  const { selected, draft, dirty } = editor;
   const query = useQuery({
     queryKey: ANSWERS_KEY,
     queryFn: listSavedAnswers,
     refetchOnWindowFocus: true,
   });
-  const [selected, setSelected] = React.useState<SavedAnswer | null>(null);
-  const [draft, setDraft] = React.useState<SavedAnswerInput>(blank);
   const [error, setError] = React.useState('');
   const [busy, setBusy] = React.useState(false);
   const [deleting, setDeleting] = React.useState<SavedAnswer | null>(null);
-  const [dirty, setDirty] = React.useState(false);
   const [switchTo, setSwitchTo] = React.useState<{ answer: SavedAnswer | null } | null>(null);
   const edit = (answer: SavedAnswer | null) => {
-    setSelected(answer);
-    setDraft(
-      answer
+    client.setQueryData<EditorState>(editorKey, {
+      selected: answer,
+      draft: answer
         ? {
             question: answer.question,
             section: answer.section,
+            aliases: answer.aliases,
+            source: answer.source,
+            academicLevel: answer.academicLevel,
             answer: answer.answer,
             fieldType: answer.fieldType,
             options: answer.options,
@@ -67,17 +87,22 @@ export function SavedAnswers() {
             topic: answer.topic,
           }
         : blank(),
-    );
+      dirty: false,
+    });
     setError('');
-    setDirty(false);
   };
   const choose = (answer: SavedAnswer | null) => {
+    if (busy) return;
     if (dirty) setSwitchTo({ answer });
     else edit(answer);
   };
   const change = (patch: Partial<SavedAnswerInput>) => {
-    setDraft((current) => ({ ...current, ...patch }));
-    setDirty(true);
+    client.setQueryData<EditorState>(editorKey, (current = emptyEditor()) => ({
+      ...current,
+      draft: { ...current.draft, ...patch },
+      dirty: true,
+      notice: undefined,
+    }));
   };
 
   React.useEffect(() => {
@@ -90,22 +115,32 @@ export function SavedAnswers() {
   }, [dirty]);
 
   async function save() {
+    if (busy) return;
+    const submitted = client.getQueryData<EditorState>(editorKey) ?? editor;
+    const { selected, draft } = submitted;
     setError('');
     const topic = fixedTopic({ label: draft.question, section: draft.section }) ?? draft.topic;
     if (
       ['salary', 'workAuthorization', 'sponsorship'].includes(topic ?? '') &&
       draft.scope.kind !== 'site' &&
+      draft.scope.kind !== 'form' &&
       !draft.scope.country
     ) {
-      setError('Add the country this answer applies to, or restrict it to one website.');
+      setError('Add the country this answer applies to, or restrict it to one website or form.');
       return;
     }
-    if (topic === 'salary' && draft.scope.kind !== 'site' && !draft.scope.currency) {
-      setError('Add the currency this salary uses, or restrict the answer to one website.');
+    if (
+      topic === 'salary' &&
+      draft.scope.kind !== 'site' &&
+      draft.scope.kind !== 'form' &&
+      !draft.scope.currency
+    ) {
+      setError('Add the currency this salary uses, or restrict the answer to one website or form.');
       return;
     }
     const parsed = SavedAnswerWrite.safeParse({
       ...draft,
+      aliases: draft.aliases?.map((alias) => alias.trim()).filter(Boolean),
       topic,
       ...(selected ? { id: selected.id, version: selected.version } : { version: 0 }),
     });
@@ -117,7 +152,13 @@ export function SavedAnswers() {
     try {
       const saved = await saveAnswer(parsed.data);
       await client.invalidateQueries({ queryKey: ANSWERS_KEY });
-      edit(saved);
+      if (client.getQueryData(editorKey) === submitted) edit(saved);
+      else
+        client.setQueryData<EditorState>(editorKey, (current = emptyEditor()) => ({
+          ...current,
+          notice:
+            'The earlier answer was saved. Your newer draft is still here and has not been saved. Review the saved answer before replacing it.',
+        }));
     } catch (cause) {
       setError(
         cause instanceof Error ? cause.message : 'Unable to save. Your wording is still here.',
@@ -134,7 +175,8 @@ export function SavedAnswers() {
         <h2 className="text-xl font-semibold">Saved application answers</h2>
         <p className="mt-1 max-w-3xl text-sm leading-relaxed text-white/65">
           Store your own answers for reuse. These values stay out of AI requests. Questions must
-          match, including their options and the country, currency or employer you specify.
+          match, including their options, academic level and the country, currency, employer or form
+          you specify. Equivalent wording is reused only when you confirm its meaning below.
         </p>
       </div>
       {query.isLoading ? (
@@ -149,7 +191,12 @@ export function SavedAnswers() {
       ) : (
         <div className="grid gap-5 lg:grid-cols-[minmax(200px,1fr)_minmax(0,2fr)]">
           <aside aria-label="Saved answers" className="flex flex-col gap-2">
-            <Button variant="outline" className="h-11 justify-start" onClick={() => choose(null)}>
+            <Button
+              variant="outline"
+              className="h-11 justify-start"
+              disabled={busy}
+              onClick={() => choose(null)}
+            >
               <Plus className="size-4" />
               New answer
             </Button>
@@ -165,16 +212,25 @@ export function SavedAnswers() {
                   type="button"
                   className="min-h-11 min-w-0 flex-1 p-3 text-left text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary"
                   onClick={() => choose(answer)}
+                  disabled={busy}
                 >
                   <span className="block break-words">{answer.question}</span>
                   <span className="mt-1 block text-xs text-white/55">
                     {answer.scope.kind === 'employer'
                       ? answer.scope.employer
-                      : answer.scope.kind === 'site'
-                        ? answer.scope.host
-                        : 'Across websites'}
+                      : answer.scope.kind === 'form'
+                        ? `${answer.scope.host} · One form`
+                        : answer.scope.kind === 'site'
+                          ? answer.scope.host
+                          : 'Across websites'}
                     {answer.scope.country ? ` · ${answer.scope.country}` : ''}
                   </span>
+                  {answer.source && (
+                    <span className="mt-1 block break-words text-xs text-white/55">
+                      Saved from {answer.source.employer ? `${answer.source.employer} · ` : ''}
+                      {answer.source.title || answer.source.host}
+                    </span>
+                  )}
                 </button>
                 <Button
                   type="button"
@@ -182,6 +238,7 @@ export function SavedAnswers() {
                   aria-label={`Delete answer: ${answer.question}`}
                   className="mr-1 size-11 shrink-0"
                   onClick={() => setDeleting(answer)}
+                  disabled={busy}
                 >
                   <Trash2 className="size-4" />
                 </Button>
@@ -193,6 +250,23 @@ export function SavedAnswers() {
             aria-label="Answer editor"
           >
             <h3 className="text-lg font-semibold">{selected ? 'Edit answer' : 'New answer'}</h3>
+            {draft.source && (
+              <div className="rounded-lg border border-white/10 bg-black/15 p-3 text-sm text-white/65">
+                <h4 className="font-semibold text-white/85">Original form</h4>
+                <p className="mt-1 break-words">
+                  {draft.source.title || 'Untitled form'} · {draft.source.host}
+                </p>
+                {draft.source.employer && <p>Company: {draft.source.employer}</p>}
+                <p>Saved {new Date(draft.source.savedAt).toLocaleString()}</p>
+                <details className="mt-2">
+                  <summary className="cursor-pointer py-2">Form identifier</summary>
+                  <code className="block break-all text-xs">{draft.source.formKey}</code>
+                </details>
+                <p className="mt-2 text-xs">
+                  This records where the answer was saved. Reuse follows the scope you choose below.
+                </p>
+              </div>
+            )}
             <label className="text-sm font-medium">
               Question, exactly as the form asks it
               <Input
@@ -226,6 +300,47 @@ export function SavedAnswers() {
                 disabled={busy}
                 onChange={(event) => change({ answer: event.target.value })}
               />
+            </label>
+            <label className="text-sm font-medium">
+              Equivalent question labels (optional, one per line)
+              <Textarea
+                className="mt-1"
+                rows={3}
+                value={(draft.aliases ?? []).join('\n')}
+                disabled={busy}
+                onChange={(event) => change({ aliases: event.target.value.split('\n') })}
+              />
+              <span className="mt-1 block text-xs leading-relaxed text-white/55">
+                Up to 20 labels, 300 characters each. By saving, you confirm each asks for the same
+                answer with the same meaning and options. Do not combine different academic levels,
+                employers or amounts.
+              </span>
+            </label>
+            <label className="text-sm font-medium">
+              Academic level (when the question or its aliases ask about academics)
+              <select
+                value={draft.academicLevel ?? ''}
+                disabled={busy}
+                className={selectClass}
+                onChange={(event) =>
+                  change({
+                    academicLevel: event.target.value
+                      ? (event.target.value as SavedAnswerInput['academicLevel'])
+                      : undefined,
+                  })
+                }
+              >
+                <option value="">Not an academic question</option>
+                {AcademicLevel.options.map((level) => (
+                  <option key={level} value={level}>
+                    {level === 'class10'
+                      ? 'Class 10'
+                      : level === 'class12'
+                        ? 'Class 12'
+                        : 'College'}
+                  </option>
+                ))}
+              </select>
             </label>
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="text-sm font-medium">
@@ -294,34 +409,50 @@ export function SavedAnswers() {
                   const kind = event.target.value;
                   change({
                     scope:
-                      kind === 'site'
+                      kind === 'form'
                         ? {
                             kind,
-                            host: '',
+                            host: draft.source?.host ?? '',
+                            formKey: draft.source?.formKey ?? '',
                             country: draft.scope.country,
                             currency: draft.scope.currency,
                           }
-                        : kind === 'employer'
+                        : kind === 'site'
                           ? {
                               kind,
-                              employer: '',
+                              host: '',
                               country: draft.scope.country,
                               currency: draft.scope.currency,
                             }
-                          : {
-                              kind: 'global',
-                              country: draft.scope.country,
-                              currency: draft.scope.currency,
-                            },
+                          : kind === 'employer'
+                            ? {
+                                kind,
+                                employer: '',
+                                country: draft.scope.country,
+                                currency: draft.scope.currency,
+                              }
+                            : {
+                                kind: 'global',
+                                country: draft.scope.country,
+                                currency: draft.scope.currency,
+                              },
                   });
                 }}
               >
                 <option value="global">Matching questions across websites</option>
                 <option value="employer">Only for one employer</option>
+                <option value="form">Only on one form</option>
                 <option value="site">Only on one website</option>
               </select>
             </label>
             {draft.scope.kind === 'site' && (
+              <p className="text-xs leading-relaxed text-amber-100">
+                One website can host forms for several companies. For company-specific wording,
+                choose the employer or the exact form. Older website answers may need scope review
+                before reuse.
+              </p>
+            )}
+            {(draft.scope.kind === 'site' || draft.scope.kind === 'form') && (
               <label className="text-sm font-medium">
                 Website host
                 <Input
@@ -330,16 +461,35 @@ export function SavedAnswers() {
                   value={draft.scope.host}
                   maxLength={200}
                   disabled={busy}
-                  onChange={(event) =>
-                    change({
-                      scope: {
-                        ...draft.scope,
-                        kind: 'site',
-                        host: event.target.value.trim().toLowerCase(),
-                      },
-                    })
-                  }
+                  onChange={(event) => {
+                    if (draft.scope.kind === 'site' || draft.scope.kind === 'form')
+                      change({
+                        scope: {
+                          ...draft.scope,
+                          host: event.target.value.trim().toLowerCase(),
+                        },
+                      });
+                  }}
                 />
+              </label>
+            )}
+            {draft.scope.kind === 'form' && (
+              <label className="text-sm font-medium">
+                Form identifier (from the extension)
+                <Input
+                  className="mt-1 h-11 font-mono"
+                  value={draft.scope.formKey}
+                  maxLength={64}
+                  disabled={busy}
+                  onChange={(event) => {
+                    if (draft.scope.kind === 'form')
+                      change({ scope: { ...draft.scope, formKey: event.target.value.trim() } });
+                  }}
+                />
+                <span className="mt-1 block text-xs text-white/55">
+                  Use the identifier captured for this form. A different form on the same website
+                  will not match.
+                </span>
               </label>
             )}
             {draft.scope.kind === 'employer' && (
@@ -396,6 +546,11 @@ export function SavedAnswers() {
                 {error}
               </p>
             )}
+            {editor.notice && (
+              <p role="status" className="text-sm text-amber-200">
+                {editor.notice}
+              </p>
+            )}
             <div className="flex flex-wrap items-center gap-3">
               <Button className="h-11" disabled={busy || !dirty} onClick={() => void save()}>
                 {busy ? 'Saving…' : 'Save answer'}
@@ -416,9 +571,19 @@ export function SavedAnswers() {
         description={`“${deleting?.question ?? ''}” will no longer be reused on forms.`}
         onConfirm={async () => {
           if (!deleting) return;
+          const submitted = client.getQueryData<EditorState>(editorKey) ?? editor;
           try {
             await removeAnswer(deleting.id, deleting.version);
-            if (selected?.id === deleting.id) edit(null);
+            const current = client.getQueryData<EditorState>(editorKey);
+            if (current === submitted && submitted.selected?.id === deleting.id) edit(null);
+            else if (current?.selected?.id === deleting.id)
+              client.setQueryData<EditorState>(editorKey, {
+                ...current,
+                selected: null,
+                dirty: true,
+                notice:
+                  'The saved answer was deleted. Your newer draft is still here; save it to create a new answer.',
+              });
             await client.invalidateQueries({ queryKey: ANSWERS_KEY });
             setDeleting(null);
           } catch (cause) {
