@@ -24,7 +24,7 @@ const ModelAction = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('upsert_entry'),
     ref: Ref,
-    entry: Entry.omit({ id: true, link: true, credentialId: true }),
+    entry: Entry.omit({ id: true, link: true, credentialId: true, sourceEvidence: true }),
     quote: z.string().max(1000),
   }),
   z.object({ type: z.literal('remove_entry'), ref: Ref }),
@@ -36,7 +36,7 @@ const ModelAction = z.discriminatedUnion('type', [
     quote: z.string().max(1000),
   }),
   z.object({ type: z.literal('remove_fact'), ref: Ref }),
-  z.object({ type: z.literal('set_skills'), skills: z.array(Skill), quote: z.string().max(1000) }),
+  z.object({ type: z.literal('set_skills'), skills: z.array(Skill.omit({ sourceEvidence: true })), quote: z.string().max(1000) }),
   z.object({
     type: z.literal('set_languages'),
     languages: z.array(z.string().max(40)),
@@ -104,7 +104,7 @@ export async function planProfileMessage(
       .slice(0, 40),
     facts: facts.sort((a, b) => score(b.text) - score(a.text)).slice(0, 60),
     skills: profile.skills
-      .map((skill) => ({ ...skill, name: safe(skill.name) }))
+      .map((skill) => ({ source: skill.source, name: safe(skill.name) }))
       .filter((skill) => skill.name),
     languages: profile.languages.map(safe).filter(Boolean),
     role: safe(profile.canonicalRole ?? ''),
@@ -313,7 +313,7 @@ export async function planProfileMessage(
               'ungrounded_plan',
               'A skill was not present in your message. Please name it explicitly.',
             );
-          return { name: safe(skill.name), source: current?.source ?? ('self-declared' as const) };
+          return { name: safe(skill.name), source: current?.source ?? ('self-declared' as const), ...(current?.sourceEvidence ? { sourceEvidence: current.sourceEvidence } : {}) };
         });
         changes.push({ type: action.type, skills });
         break;

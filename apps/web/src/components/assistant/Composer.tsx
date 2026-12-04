@@ -125,20 +125,7 @@ export function Composer({
         </div>
       )}
       {profileMode && (
-        <ProfileImport
-          disabled={busy}
-          onReady={(value) => {
-            if (
-              (text.trim() || attachment) &&
-              !window.confirm('Replace the unsent text with the imported career text?')
-            )
-              return false;
-            setText(value);
-            setAttachment(null);
-            area.current?.focus();
-            return true;
-          }}
-        />
+        <ProfileImport disabled={busy} />
       )}
       {profileMode && text.length > MAX_PASTE && (
         <p role="alert" className="px-3 text-sm text-amber-200">

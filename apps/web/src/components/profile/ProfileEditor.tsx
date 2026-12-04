@@ -9,6 +9,7 @@ import {
   type Fact,
   type PersonalDetails,
   type ProfileData,
+  type ResumeSourceEvidence,
   type Skill,
 } from '@roleground/core/profile';
 import { Plus, Trash2, ShieldCheck } from 'lucide-react';
@@ -57,6 +58,24 @@ const academicLabels: Record<AcademicLevel, string> = {
   college: 'College qualification',
 };
 
+function ImportedSource({ evidence }: { evidence?: ResumeSourceEvidence[] }) {
+  if (!evidence?.length) return null;
+  return (
+    <details className="mt-3 rounded-lg border border-white/10 p-3 text-sm">
+      <summary className="min-h-11 cursor-pointer py-3 font-medium">Resume source at import</summary>
+      <p className="text-white/65">These excerpts record the original import. Later edits may differ.</p>
+      <ul className="mt-2 space-y-3">
+        {evidence.map((source, index) => (
+          <li key={`${source.blockId}:${source.field}:${index}`} className="break-words">
+            <span className="font-medium">{source.field} · {source.page ? `Page ${source.page}` : source.blockId}</span>
+            <blockquote className="mt-1 whitespace-pre-wrap text-white/75">{source.quote}</blockquote>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 export function ProfileEditor({
   data,
   onChange,
@@ -101,7 +120,8 @@ export function ProfileEditor({
       .filter((fact) => fact.entryId === entryId)
       .map((fact) => (
         <div key={fact.id} className="flex items-start gap-2">
-          <label className="flex-1 text-sm font-medium">
+          <div className="flex-1 text-sm font-medium">
+            <label>
             Career fact
             <Textarea
               value={fact.text}
@@ -112,7 +132,9 @@ export function ProfileEditor({
               className="mt-1"
               placeholder="What you did, the tools you used, and an outcome you can support"
             />
-          </label>
+            </label>
+            <ImportedSource evidence={fact.sourceEvidence} />
+          </div>
           <Button
             type="button"
             variant="ghost"
@@ -284,14 +306,10 @@ export function ProfileEditor({
                   onChange={(event) =>
                     onChange({
                       ...data,
-                      skills: event.target.value.split(',').map((name): Skill => ({
-                        name,
-                        source:
-                          data.skills.find(
-                            (skill) =>
-                              skill.name.trim().toLowerCase() === name.trim().toLowerCase(),
-                          )?.source ?? 'self-declared',
-                      })),
+                      skills: event.target.value.split(',').map((name): Skill => {
+                        const existing = data.skills.find((skill) => skill.name.trim().toLowerCase() === name.trim().toLowerCase());
+                        return { name, source: existing?.source ?? 'self-declared', ...(existing?.sourceEvidence ? { sourceEvidence: existing.sourceEvidence } : {}) };
+                      }),
                     })
                   }
                   className="mt-1 h-11"
@@ -322,6 +340,14 @@ export function ProfileEditor({
                 />
               </label>
             </div>
+            {data.skills.some((skill) => skill.sourceEvidence?.length) && (
+              <details className="mt-4 text-sm">
+                <summary className="min-h-11 cursor-pointer py-3 font-medium">Imported skill sources</summary>
+                {data.skills.filter((skill) => skill.sourceEvidence?.length).map((skill) => (
+                  <div key={skill.name} className="mt-2"><p className="font-medium">{skill.name}</p><ImportedSource evidence={skill.sourceEvidence} /></div>
+                ))}
+              </details>
+            )}
           </section>
           <section className={box}>
             <h2 className="text-lg font-semibold">Experience and education</h2>
@@ -336,6 +362,7 @@ export function ProfileEditor({
                     {entry.academic ? academicLabels[entry.academic.level] : kindLabels[entry.kind]}{' '}
                     · {entry.title || 'New entry'}
                   </summary>
+                  <ImportedSource evidence={entry.sourceEvidence} />
                   <div className="mt-4 grid gap-3 sm:grid-cols-2">
                     {(
                       [

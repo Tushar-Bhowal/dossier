@@ -106,7 +106,11 @@ export function PanelController() {
     });
   }
   function acceptAnswerReview(result: AnswerReviewResponse) {
-    setAnswerReview(result.review); setOutcomes(result.values);
+    setAnswerReview(result.review);
+    setOutcomes((previous) => result.values.map((value) => {
+      const outcome = previous.find((item) => item.id === value.id);
+      return value.status === 'unchanged' && outcome && ['filled', 'rejected'].includes(outcome.status) && outcome.value === value.value ? outcome : value;
+    }));
     if (result.outcomes.length) setSaveOutcomes((previous) => [...previous.filter((outcome) => !result.outcomes.some((next) => next.fieldId === outcome.fieldId)), ...result.outcomes]);
     if (result.message) setNotice(result.message);
   }

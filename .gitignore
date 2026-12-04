@@ -18,3 +18,5 @@ kits-out.json
 
 # Portfolio case-study package, kept local
 portfolio-handoff/
+
+apps/web/public/vendor/ocr/

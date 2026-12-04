@@ -49,6 +49,14 @@ export const AcademicDetails = z.object({
   result: AcademicResult.optional(),
 });
 
+export const ResumeSourceEvidence = z.object({
+  blockId: z.string().regex(/^B\d+$/),
+  page: z.int().positive().max(20).nullable(),
+  field: z.string().min(1).max(40),
+  quote: z.string().min(1).max(1000),
+});
+export type ResumeSourceEvidence = z.infer<typeof ResumeSourceEvidence>;
+
 export const Entry = z.object({
   id: Id,
   kind: EntryKind,
@@ -65,6 +73,7 @@ export const Entry = z.object({
   link: z.url().optional(),
   // Credential, licence or registration number. Identifying, so never put in a prompt.
   credentialId: z.string().max(60).optional(),
+  sourceEvidence: z.array(ResumeSourceEvidence).max(30).optional(),
 });
 export type Entry = z.infer<typeof Entry>;
 
@@ -74,6 +83,7 @@ export const Fact = z.object({
   text: z.string().min(1).max(400),
   originalText: z.string().max(1000).optional(),
   source: FactSource,
+  sourceEvidence: z.array(ResumeSourceEvidence).max(10).optional(),
 });
 export type Fact = z.infer<typeof Fact>;
 
@@ -81,6 +91,7 @@ export type Fact = z.infer<typeof Fact>;
 export const Skill = z.object({
   name: z.string().min(1).max(60),
   source: z.enum(['fact', 'self-declared']),
+  sourceEvidence: z.array(ResumeSourceEvidence).max(5).optional(),
 });
 export type Skill = z.infer<typeof Skill>;
 

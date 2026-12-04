@@ -246,9 +246,44 @@ Start the local app with `npm run dev -w @roleground/web` and sign in. Open **My
 education, projects, facts, skills and personal details manually. Use **Update my profile** in the
 Home or sidebar conversation to describe changes; the profile page has no separate chat tab.
 The same conversation shows a before/after preview; **Apply changes** saves confirmed proposals.
-Resume imports are read locally for review before sending sanitized career text. Private details
-and application answers use direct input cards and stay out of model context. Review prose before
-sending it: automated redaction cannot recognize every identifying phrase.
+Use **Upload resume to populate profile** in that conversation for a dedicated import, separate
+from ordinary chat edits. PDF and DOCX files under 5 MB are read locally, with up to 20 PDF pages,
+60,000 readable characters and 500 source blocks. Sparse or corrupt PDF text layers use local
+English OCR. Review the career text, choose **Analyze resume and populate profile**, then review
+the populated fields and choose **Save profile** once. A new profile can be created in this same
+review; a separate name-initialization step is not required.
+
+Original documents and page images are not uploaded. Contact/link and clearly labelled personal
+details are extracted locally and combined with career information at save time. Only sanitized
+career text is sent to the existing Gemini/Groq adapter. Inspect that text before analyzing:
+automated redaction cannot recognize every identifying phrase. Private application answers
+continue to use direct input and are not inferred from a resume.
+
+The import extractor validates field-specific source excerpts, explicit dates and academic score
+expressions. Source coverage exposes unrepresented or ambiguous text instead of declaring a whole
+document complete. Unsupported fields are withheld while clear records remain reviewable. Failed
+extraction batches can be retried without repeating successful batches; they share the existing
+profile-chat allowance. The review requires acknowledgement of remaining gaps before a partial
+save. OCR and source matching do not establish factual or semantic accuracy.
+
+Repeat imports skip exact duplicates and expose possible record/contact conflicts. Existing
+details are preserved unless the user explicitly selects imported values; omitted resume fields
+do not delete saved data. **Keep saved record** also skips that incoming record's facts. One
+version-checked save combines reviewed contact and career details. Conflicts retain the local
+draft; rebuilding against a newer profile requires confirmation before resetting review edits.
+Imported record, fact and skill source excerpts remain inspectable in My profile. Import drafts
+stay in account-scoped browser memory across sidebar closure/navigation and are cleared on
+sign-out; refresh/closing the browser can discard unsaved work.
+
+English-only OCR cannot establish coverage of non-English scanned text. Dense PDF text layers
+with embedded images retain their native text and warn that image text may be missing. DOCX
+embedded-image text is not recognized; tables, columns and unsupported embedded content are
+flagged for review. OCR assets are copied from pinned installed dependencies into the app's
+same-origin public directory by the normal development/build hooks. Restart an already running
+development server after installing the dependencies to prepare these assets.
+If OCR initialization fails, further OCR attempts are disabled for that browser session; check
+the local assets and reload the app before retrying. Readable text and explicit page warnings
+remain available where extraction succeeded.
 
 Both editing modes use the same versioned MongoDB profile. Conflicting edits preserve the local
 draft for resolution. Class 10, Class 12 and college records include school/college, board or

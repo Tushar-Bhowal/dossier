@@ -187,7 +187,7 @@ async function prepare(input: PrepareInput): Promise<ExtensionState> {
     const level = record && key && EDUCATION_KEYS.has(key) && !academicLevelConflict(field) ? career.entries.find((entry) => entry.id === record)?.academic?.level : undefined;
     if (level) selectedLevels.set(field.id, level);
     const effectiveField = level ? { ...field, academicLevel: level } : field;
-    const saved = findSavedAnswer(effectiveField, answers, field.host, { ...context, formKey: field.formAmbiguous ? undefined : field.formKey });
+    const saved = record ? undefined : findSavedAnswer(effectiveField, answers, field.host, { ...context, formKey: field.formAmbiguous ? undefined : field.formKey });
     if (saved && (!field.options || optionIndexes(saved.answer, field))) return { field, profileKey: key, result: { id: field.id, kind: 'saved', savedAnswerId: saved.id, text: saved.answer }, note: normalizeQuestion(saved.question) !== normalizeQuestion(field.label) ? `Uses your confirmed equivalent question: “${saved.question}”.` : undefined };
     const topic = fixedTopic(field);
     if (topic) return { field, result: { id: field.id, kind: 'blank', reason: 'fixed_topic', topic }, note: 'Enter your own answer. Save it with a scope to reuse it.' };

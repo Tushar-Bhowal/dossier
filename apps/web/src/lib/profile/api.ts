@@ -1,4 +1,5 @@
 import type { CareerProfile, ProfileChatView, ProfileData } from '@roleground/core/profile';
+import { ResumeImportRequest, ResumeImportResult } from '@roleground/core/profile';
 import type {
   ExtensionConnection,
   NewExtensionConnection,
@@ -14,8 +15,12 @@ export const PROFILE_CHAT_KEY = ['career-profile', 'chat'] as const;
 export const ANSWERS_KEY = ['career-profile', 'saved-answers'] as const;
 export const CONNECTIONS_KEY = ['autofill', 'connections'] as const;
 export const getProfile = () => request<CareerProfile | null>('/profile');
-export const saveProfile = (version: number, data: ProfileData) =>
-  request<CareerProfile>('/profile', { method: 'PUT', body: JSON.stringify({ version, data }) });
+export const saveProfile = (version: number, data: ProfileData, signal?: AbortSignal) =>
+  request<CareerProfile>('/profile', { method: 'PUT', body: JSON.stringify({ version, data }), signal });
+export const prepareResumeImport = async (value: ResumeImportRequest, signal?: AbortSignal) =>
+  ResumeImportResult.parse(await request<unknown>('/profile/import', {
+    method: 'POST', body: JSON.stringify(ResumeImportRequest.parse(value)), signal,
+  }));
 export const getProfileChat = () => request<ProfileChatView>('/profile/chat');
 export const applyProfileProposal = (id: string, version: number) =>
   request<CareerProfile>(`/profile/changes/${encodeURIComponent(id)}/apply`, {

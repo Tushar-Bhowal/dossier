@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { INLINE_PROFILE_DRAFT_KEY } from '@/lib/profile/api';
 import { COMPOSER_DRAFT_KEY } from './useComposerDraft';
+import { RESUME_IMPORT_DRAFT_KEY } from './useResumeImport';
 import { MessageSquareText, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -35,7 +36,8 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
       const privateDirty = client.getQueriesData({ queryKey: INLINE_PROFILE_DRAFT_KEY }).some(([, draft]) => !!draft);
       const composerDirty = client.getQueriesData<{ text: string; attachment: string | null; contact: unknown }>({ queryKey: COMPOSER_DRAFT_KEY }).some(([, draft]) => !!(draft?.text.trim() || draft?.attachment || draft?.contact));
       const answerDirty = client.getQueriesData<{ dirty: boolean }>({ queryKey: ['saved-answer-editor'] }).some(([, draft]) => !!draft?.dirty);
-      if (privateDirty || composerDirty || answerDirty)
+      const importDirty = client.getQueriesData({ queryKey: RESUME_IMPORT_DRAFT_KEY }).some(([, draft]) => !!draft);
+      if (privateDirty || composerDirty || answerDirty || importDirty)
         event.preventDefault();
     };
     window.addEventListener('beforeunload', warn);
