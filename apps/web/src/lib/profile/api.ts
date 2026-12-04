@@ -1,5 +1,5 @@
 import type { CareerProfile, ProfileChatView, ProfileData } from '@roleground/core/profile';
-import { ResumeImportRequest, ResumeImportResult } from '@roleground/core/profile';
+import { ResumeCompareRequest, ResumeCompareResult, ResumeImportRequest, ResumeImportResult } from '@roleground/core/profile';
 import type {
   ExtensionConnection,
   NewExtensionConnection,
@@ -20,6 +20,10 @@ export const saveProfile = (version: number, data: ProfileData, signal?: AbortSi
 export const prepareResumeImport = async (value: ResumeImportRequest, signal?: AbortSignal) =>
   ResumeImportResult.parse(await request<unknown>('/profile/import', {
     method: 'POST', body: JSON.stringify(ResumeImportRequest.parse(value)), signal,
+  }));
+export const compareResumeImport = async (value: ResumeCompareRequest, signal?: AbortSignal) =>
+  ResumeCompareResult.parse(await request<unknown>('/profile/import/compare', {
+    method: 'POST', body: JSON.stringify(ResumeCompareRequest.parse(value)), signal,
   }));
 export const getProfileChat = () => request<ProfileChatView>('/profile/chat');
 export const applyProfileProposal = (id: string, version: number) =>

@@ -10,7 +10,7 @@ Built for the Trao Full-Stack Engineering Assessment (`FS-AI-INTERVIEW-01`).
 
 *(Note: Originally developed under the project name **Dossier**, rebranded to **Roleground** to represent the platform's vision as a career proving ground and ensure an entirely distinct, unique brand identity.)*
 
-**Live:** https://dossier-navy.vercel.app
+**Live:** https://roleground.vercel.app
 
 ## Tech stack
 
@@ -242,20 +242,22 @@ changes, `rm -rf apps/web/.next` first.
 ### Saved career profile and autofill
 
 Start the local app with `npm run dev -w @roleground/web` and sign in. Open **My profile**
-(`/profile`) and save your name to create your real profile. Edit contact details, experience,
-education, projects, facts, skills and personal details manually. Use **Update my profile** in the
-Home or sidebar conversation to describe changes; the profile page has no separate chat tab.
-The same conversation shows a before/after preview; **Apply changes** saves confirmed proposals.
-Use **Upload resume to populate profile** in that conversation for a dedicated import, separate
-from ordinary chat edits. PDF and DOCX files under 5 MB are read locally, with up to 20 PDF pages,
-60,000 readable characters and 500 source blocks. Sparse or corrupt PDF text layers use local
-English OCR. Review the career text, choose **Analyze resume and populate profile**, then review
-the populated fields and choose **Save profile** once. A new profile can be created in this same
-review; a separate name-initialization step is not required.
+(`/profile`) to edit your contact details, career history and personal information. You can
+also describe profile changes in the Home or sidebar assistant and review them before applying.
+
+To import a resume, attach or drop a PDF or DOCX into the regular chat composer. Add an instruction
+such as “Update my profile from this resume” or “Only update my experience.” **Review text** shows
+what is available to send. Sending the message starts preparation for a clear request, or asks
+which sections to update. The thread shows progress, possible matches and a summary with field
+changes, source evidence and optional corrections. Choose **Update profile** or **Save profile**
+to confirm one write. A first profile can be created here by providing a name.
+
+Files under 5 MB are read locally, with limits of 20 PDF pages, 60,000 readable characters and
+500 source blocks. Sparse or corrupt PDF text layers use local English OCR.
 
 Original documents and page images are not uploaded. Contact/link and clearly labelled personal
 details are extracted locally and combined with career information at save time. Only sanitized
-career text is sent to the existing Gemini/Groq adapter. Inspect that text before analyzing:
+career text and bounded career record comparisons are sent to the existing Gemini/Groq adapter. Inspect that text before analyzing:
 automated redaction cannot recognize every identifying phrase. Private application answers
 continue to use direct input and are not inferred from a resume.
 
@@ -266,14 +268,13 @@ extraction batches can be retried without repeating successful batches; they sha
 profile-chat allowance. The review requires acknowledgement of remaining gaps before a partial
 save. OCR and source matching do not establish factual or semantic accuracy.
 
-Repeat imports skip exact duplicates and expose possible record/contact conflicts. Existing
+Repeat imports skip exact duplicates and ask whether possible matches are corrections or separate records. Unresolved matches are excluded from the save. Existing
 details are preserved unless the user explicitly selects imported values; omitted resume fields
 do not delete saved data. **Keep saved record** also skips that incoming record's facts. One
 version-checked save combines reviewed contact and career details. Conflicts retain the local
 draft; rebuilding against a newer profile requires confirmation before resetting review edits.
 Imported record, fact and skill source excerpts remain inspectable in My profile. Import drafts
-stay in account-scoped browser memory across sidebar closure/navigation and are cleared on
-sign-out; refresh/closing the browser can discard unsaved work.
+stay in account-scoped browser memory across sidebar closure and navigation. After save, a generic receipt lasts for that session. Refresh or sign-out clears the file turns and local drafts.
 
 English-only OCR cannot establish coverage of non-English scanned text. Dense PDF text layers
 with embedded images retain their native text and warn that image text may be missing. DOCX
@@ -330,8 +331,8 @@ the global profile. Disconnect clears the local token and PDF. AI quotas affect 
 manual editing and local profile/saved-answer filling stay available when AI is unavailable.
 
 Resume Studio continues to use its existing demo personas. It is separate from this real profile
-and cannot seed or overwrite it. This implementation has source review, typechecking, linting and
-extension packaging evidence; live AI calls, browser behavior and real forms were not verified.
+and cannot seed or overwrite it. Static checks cover the unified chat code. Browser behavior and
+live OCR and model accuracy need runtime verification.
 
 ### Environment variables (`.env.example`)
 
@@ -708,7 +709,7 @@ network code. Phase 1 (the actual pipeline — LLM calls, crawling, search) star
   chain of issues in `useActiveRuns`: no handling for `partial`, a polling effect that rebuilt
   itself every tick against stale closures, and a success-cleanup timer rescheduled on every poll
   instead of once. `partial` now renders as its own resumable state with a Resume action.
-- **Deployed to Vercel (Task 32).** Live at https://dossier-navy.vercel.app. Two real deploy bugs
+- **Deployed to Vercel (Task 32).** Production is available at https://roleground.vercel.app. Two real deploy bugs
   hit and fixed, both covered under "Deploying to Vercel" above: the Framework preset silently
   defaulting to "Other" (every route 404s despite a successful build), and MongoDB Atlas rejecting
   every serverless connection until `0.0.0.0/0` was added to Network Access. All four of Task 32's

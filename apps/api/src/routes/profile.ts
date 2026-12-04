@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { ProfileChatRequest, ProfileSave, ResumeImportRequest } from '@roleground/core/profile';
+import { ProfileChatRequest, ProfileSave, ResumeCompareRequest, ResumeImportRequest } from '@roleground/core/profile';
 import { requireAuth } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
 import { AppError } from '../middleware/error.js';
@@ -12,6 +12,7 @@ import {
   saveOwnedProfile,
 } from '../db/careerProfiles.js';
 import { prepareProfileUpdate } from '../profile/service.js';
+import { compareResumeImport } from '../profile/compareImport.js';
 import { prepareResumeImport } from '../profile/import.js';
 
 export const profileRouter = Router();
@@ -41,6 +42,10 @@ profileRouter.get('/chat', async (req, res) => {
 
 profileRouter.post('/import', validateBody(ResumeImportRequest), async (req, res) => {
   res.json(await prepareResumeImport(req.userId!, req.body as ResumeImportRequest));
+});
+
+profileRouter.post('/import/compare', validateBody(ResumeCompareRequest), async (req, res) => {
+  res.json(await compareResumeImport(req.userId!, req.body as ResumeCompareRequest));
 });
 
 profileRouter.post('/chat', validateBody(ProfileChatRequest), async (req, res, next) => {

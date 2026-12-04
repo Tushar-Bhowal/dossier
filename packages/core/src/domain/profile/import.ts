@@ -1,8 +1,9 @@
 import type { Contact, Entry, PersonalDetails } from '../../contracts/resume.js';
 import type { ProfileData } from '../../contracts/profile.js';
 import type { ResumeImportResult } from '../../contracts/profileImport.js';
+import { possibleResumeMatch } from './compareImport.js';
 
-export type ResumeImportChoice = 'keep' | 'replace' | 'add';
+export type ResumeImportChoice = 'keep' | 'replace' | 'add' | { existingId: string };
 export interface ResumeImportConflict {
   id: string;
   label: string;
@@ -10,13 +11,14 @@ export interface ResumeImportConflict {
   incoming: string;
   canReplace: boolean;
   kind: 'entry' | 'contact' | 'personal';
+  candidates?: { id: string; label: string }[];
 }
 
 const normalized = (value: unknown): string => typeof value === 'string'
   ? value.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase()
   : JSON.stringify(value ?? null);
 
-function entryValue(entry: Entry): string {
+export function resumeEntryValue(entry: Entry): string {
   return JSON.stringify([
     entry.kind, ...[entry.title, entry.org, entry.place, entry.start, entry.end, entry.grade, entry.link, entry.credentialId].map(normalized),
     entry.current, entry.academic?.level, normalized(entry.academic?.board), normalized(entry.academic?.university), normalized(entry.academic?.branch), entry.academic?.result,
@@ -46,6 +48,7 @@ export function mergeResumeImport(
   contact: Partial<Contact>,
   personal: Partial<PersonalDetails>,
   choices: Record<string, ResumeImportChoice> = {},
+  compareIdentities = false,
 ): { data: ProfileData; conflicts: ResumeImportConflict[]; added: { entries: number; facts: number; skills: number; languages: number } } {
   const data = structuredClone(base);
   const conflicts: ResumeImportConflict[] = [];
@@ -77,30 +80,43 @@ export function mergeResumeImport(
     data.personal = { ...data.personal, [field]: incoming };
   }
   const entryIds = new Map<string, string>();
+  const replaced = new Set<string>();
   for (const result of results) {
     for (const incoming of result.entries) {
-      const exact = data.entries.find((current) => entryValue(current) === entryValue(incoming));
+      const exact = data.entries.find((current) => resumeEntryValue(current) === resumeEntryValue(incoming));
       if (exact) { entryIds.set(incoming.id, exact.id); continue; }
-      const matches = data.entries.filter((current) => possibleSameEntry(current, incoming));
+      const matches = data.entries.filter((current) => (compareIdentities ? possibleResumeMatch(current, incoming) : possibleSameEntry(current, incoming)));
       if (matches.length) {
         const id = `entry:${incoming.id}`;
-        conflicts.push({ id, label: 'Possibly the same career record', current: matches.map(entryLabel).join('\n'), incoming: entryLabel(incoming), canReplace: matches.length === 1, kind: 'entry' });
+        conflicts.push({ id, label: 'Possibly the same career record', current: matches.map(entryLabel).join('\n'), incoming: entryLabel(incoming), canReplace: matches.length === 1, kind: 'entry', candidates: matches.filter((entry) => !replaced.has(entry.id)).map((entry) => ({ id: entry.id, label: entryLabel(entry) })) });
         const choice = choices[id];
         if (!choice || choice === 'keep') continue;
-        if (choice === 'replace') {
-          if (matches.length !== 1) continue;
-          const previous = matches[0]!;
+        if (choice === 'replace' || typeof choice === 'object') {
+          const previous = typeof choice === 'object' ? matches.find((entry) => entry.id === choice.existingId) : matches.length === 1 ? matches[0] : undefined;
+          if (!previous || replaced.has(previous.id)) continue;
+          replaced.add(previous.id);
           const hasStatus = incoming.sourceEvidence?.some((source) => source.field === 'current' || source.field === 'end');
           const current = hasStatus ? incoming.current : previous.current;
-          const replacement = {
+          // An omitted field keeps its saved value. Evidence for a replaced field follows the new value.
+          const supplied = Object.fromEntries(Object.entries(incoming).filter(([, value]) => value !== undefined && value !== ''));
+          const evidence = incoming.sourceEvidence ?? [];
+          const oldEvidence = (previous.sourceEvidence ?? []).filter((item) => {
+            if (item.field === 'current' || item.field === 'end') return !hasStatus;
+            if (item.field.startsWith('academic.') && incoming.academic && incoming.academic.level !== previous.academic?.level) return false;
+            return !evidence.some((source) => source.field === item.field);
+          });
+          const replacement: Entry = {
             ...previous,
-            ...incoming,
+            ...supplied,
             id: previous.id,
             current,
             end: current ? undefined : incoming.end ?? previous.end,
             academic: incoming.academic
-              ? incoming.academic.level === previous.academic?.level ? { ...previous.academic, ...incoming.academic } : incoming.academic
+              ? incoming.academic.level === previous.academic?.level
+                ? { ...previous.academic, ...Object.fromEntries(Object.entries(incoming.academic).filter(([, value]) => value !== undefined && value !== '')) }
+                : incoming.academic
               : previous.academic,
+            sourceEvidence: [...evidence, ...oldEvidence].slice(0, 30),
           };
           data.entries = data.entries.map((entry) => entry.id === previous.id ? replacement : entry);
           entryIds.set(incoming.id, previous.id);

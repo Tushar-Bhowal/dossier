@@ -110,7 +110,10 @@ export class GroqClient implements LlmPort {
   private async callWithRetry(params: LlmCallParams<unknown>, estimatedTokens: number): Promise<string> {
     let lastError: unknown;
     for (let attempt = 1; attempt <= this.maxAttempts; attempt += 1) {
+      if (params.maxInputChars !== undefined && params.prompt.length + params.system.length > params.maxInputChars)
+        throw new LlmCallError('Groq input exceeds the request character limit');
       await this.rateLimiter.acquire(estimatedTokens);
+      await params.beforeRequest?.();
       try {
         return await this.callOnce(params);
       } catch (err) {

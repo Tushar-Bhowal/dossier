@@ -3,6 +3,8 @@
 import * as React from 'react';
 import {
   EntryKind,
+  resumeSection,
+  type ResumeUpdateScope,
   AcademicLevel,
   type Contact,
   type Entry,
@@ -81,11 +83,13 @@ export function ProfileEditor({
   onChange,
   disabled,
   privateOnly = false,
+  resumeScope,
 }: {
   data: ProfileData;
   onChange: (data: ProfileData) => void;
   disabled?: boolean;
   privateOnly?: boolean;
+  resumeScope?: ResumeUpdateScope;
 }) {
   const [entryKind, setEntryKind] = React.useState<Entry['kind'] | AcademicLevel>('job');
   const [remove, setRemove] = React.useState<{
@@ -98,16 +102,22 @@ export function ProfileEditor({
   React.useEffect(() => {
     latest.current = { data, onChange, disabled };
   }, [data, onChange, disabled]);
+  const visibleEntries = data.entries.filter((entry) => !resumeScope || resumeScope.sections.includes(resumeSection(entry.kind)));
+  const showSkills = !resumeScope || resumeScope.sections.includes('skills');
+  const showLanguages = !resumeScope || resumeScope.sections.includes('languages');
   const changeEntry = (id: string, patch: Partial<Entry>) =>
     onChange({
       ...data,
-      entries: data.entries.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry)),
+      entries: data.entries.map((entry) => entry.id === id ? {
+        ...entry, ...patch,
+        sourceEvidence: entry.sourceEvidence?.filter(({ field }) => !Object.hasOwn(patch, field.split('.')[0]!)),
+      } : entry),
     });
   const changeFact = (id: string, patch: Partial<Fact>) =>
     onChange({
       ...data,
       facts: data.facts.map((fact) =>
-        fact.id === id ? { ...fact, ...patch, source: 'manual', originalText: undefined } : fact,
+        fact.id === id ? { ...fact, ...patch, source: 'manual', originalText: undefined, sourceEvidence: undefined } : fact,
       ),
     });
   const addFact = (entryId: string | null) =>
@@ -152,7 +162,7 @@ export function ProfileEditor({
 
   return (
     <div className="flex flex-col gap-5">
-      <section className={box} id="profile-contact">
+      {!resumeScope?.preserveContact && <section className={box} id="profile-contact">
         <h2 className="text-lg font-semibold">Contact and address</h2>
         <p className="mt-1 flex items-center gap-2 text-sm text-white/65">
           <ShieldCheck className="size-4 shrink-0" aria-hidden />
@@ -267,12 +277,13 @@ export function ProfileEditor({
             Add a link
           </Button>
         </div>
-      </section>
+      </section>}
       {!privateOnly && (
         <>
-          <section className={box}>
-            <h2 className="text-lg font-semibold">Career direction</h2>
+          {(showSkills || showLanguages) && <section className={box}>
+            <h2 className="text-lg font-semibold">{resumeScope ? "Skills and languages" : "Career direction"}</h2>
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              {!resumeScope && <>
               <label className="text-sm font-medium">
                 Target role
                 <Input
@@ -297,7 +308,8 @@ export function ProfileEditor({
                   <option value="abroad">Outside India</option>
                 </select>
               </label>
-              <label className="text-sm font-medium sm:col-span-2">
+              </>}
+              {showSkills && <label className="text-sm font-medium sm:col-span-2">
                 Skills, separated by commas
                 <Input
                   value={data.skills.map((skill) => skill.name).join(',')}
@@ -314,8 +326,8 @@ export function ProfileEditor({
                   }
                   className="mt-1 h-11"
                 />
-              </label>
-              <label className="text-sm font-medium">
+              </label>}
+              {showLanguages && <label className="text-sm font-medium">
                 Languages, separated by commas
                 <Input
                   value={data.languages.join(',')}
@@ -326,8 +338,8 @@ export function ProfileEditor({
                   }
                   className="mt-1 h-11"
                 />
-              </label>
-              <label className="text-sm font-medium">
+              </label>}
+              {!resumeScope && <label className="text-sm font-medium">
                 Skills to learn, separated by commas
                 <Input
                   value={data.skillsToLearn.join(',')}
@@ -338,9 +350,9 @@ export function ProfileEditor({
                   }
                   className="mt-1 h-11"
                 />
-              </label>
+              </label>}
             </div>
-            {data.skills.some((skill) => skill.sourceEvidence?.length) && (
+            {showSkills && data.skills.some((skill) => skill.sourceEvidence?.length) && (
               <details className="mt-4 text-sm">
                 <summary className="min-h-11 cursor-pointer py-3 font-medium">Imported skill sources</summary>
                 {data.skills.filter((skill) => skill.sourceEvidence?.length).map((skill) => (
@@ -348,15 +360,15 @@ export function ProfileEditor({
                 ))}
               </details>
             )}
-          </section>
-          <section className={box}>
+          </section>}
+          {(!resumeScope || visibleEntries.length > 0) && <section className={box}>
             <h2 className="text-lg font-semibold">Experience and education</h2>
             <p className="mt-1 text-sm text-white/65">
               Add the entries and facts you want Roleground to draw from. Nothing is generated by
               saving these fields.
             </p>
             <div className="mt-5 flex flex-col gap-4">
-              {data.entries.map((entry) => (
+              {visibleEntries.map((entry) => (
                 <details key={entry.id} open className="rounded-lg border border-white/10 p-4">
                   <summary className="cursor-pointer text-base font-semibold">
                     {entry.academic ? academicLabels[entry.academic.level] : kindLabels[entry.kind]}{' '}
@@ -637,6 +649,7 @@ export function ProfileEditor({
                   </div>
                 </details>
               ))}
+              {!resumeScope && <>
               {!data.entries.length && (
                 <p className="rounded-lg border border-dashed border-white/15 p-5 text-sm text-white/60">
                   Add your first job, qualification, project or other experience below.
@@ -702,9 +715,10 @@ export function ProfileEditor({
                   Add entry
                 </Button>
               </div>
+              </>}
             </div>
-          </section>
-          <section className={box}>
+          </section>}
+          {(!resumeScope || resumeScope.sections.includes("other")) && <section className={box}>
             <h2 className="text-lg font-semibold">Other career facts</h2>
             <p className="mt-1 text-sm text-white/65">
               Useful facts that do not belong to one entry.
@@ -720,10 +734,10 @@ export function ProfileEditor({
               <Plus className="size-4" />
               Add a general fact
             </Button>
-          </section>
+          </section>}
         </>
       )}
-      <section className={box} id="profile-private">
+      {!resumeScope?.preservePersonal && <section className={box} id="profile-private">
         <h2 className="text-lg font-semibold">Optional personal details</h2>
         <p className="mt-1 text-sm text-white/65">
           Fill only what you want to store. These details and credential numbers are never sent as
@@ -749,6 +763,7 @@ export function ProfileEditor({
             </label>
           ))}
         </div>
+        {!resumeScope && <>
         <label className="mt-5 block text-sm font-medium">
           Profile photo (optional; stays out of AI)
           <Input
@@ -790,7 +805,8 @@ export function ProfileEditor({
             {photoError}
           </p>
         )}
-      </section>
+        </>}
+      </section>}
       <ConfirmDialog
         open={!!remove}
         onOpenChange={(open) => {

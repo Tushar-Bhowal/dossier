@@ -11,7 +11,8 @@ import type {
 } from '@roleground/core/applications';
 import { ApiError, chatAction, clearChat, getChatHistory, sendChat } from '@/lib/api';
 import { toast } from '@/components/ui/toast';
-import { useComposerDraft } from './useComposerDraft';
+import { useCurrentResumeTask } from './useResumeTask';
+import type { AssistantSubmission } from './submission';
 
 export const CHAT_KEY = ['chat'];
 
@@ -86,8 +87,9 @@ export function useAssistant() {
   const pathname = usePathname() ?? '';
   const params = useSearchParams();
   const requestedProfile = params?.get('profile') === '1';
-  const { profileMode, setProfileMode } = useComposerDraft();
-  React.useEffect(() => { if (requestedProfile) setProfileMode(true); }, [requestedProfile, setProfileMode]);
+  const resume = useCurrentResumeTask();
+  const usedProfileStarter = React.useRef(false);
+  React.useEffect(() => { if (!requestedProfile) usedProfileStarter.current = false; }, [requestedProfile]);
   const applicationId = React.useSyncExternalStore(
     subscribePage,
     () => openApplicationId,
@@ -123,7 +125,7 @@ export function useAssistant() {
       busyRef.current = true;
       const page = pageName(pathname);
       const body: ChatRequest = {
-        intent: intent ?? (profileMode ? 'profile' : undefined),
+        intent,
         text: text.trim(),
         attachments: attachment ? [{ kind: 'paste', text: attachment }] : [],
         page: {
@@ -165,8 +167,6 @@ export function useAssistant() {
                 text,
                 attachment,
               });
-            if (event.message.parts.some((part) => part.kind === 'profile_update'))
-              setProfileMode(true);
             finished = true;
             setMessages((list) => [...list, event.message]);
             refresh(event.changed, event.message.parts);
@@ -202,7 +202,7 @@ export function useAssistant() {
         setStep(null);
       }
     },
-    [pathname, profileMode, setProfileMode, applicationId, setMessages, refresh, queryClient],
+    [pathname, applicationId, setMessages, refresh, queryClient],
   );
 
   const act = React.useCallback(
@@ -247,21 +247,31 @@ export function useAssistant() {
     [setMessages],
   );
 
-  const clear = React.useCallback(async () => {
+  const clear = async () => {
+    if (busyRef.current || resume.current()?.phase === 'saving' || resume.current()?.busy) return;
     try {
       await clearChat();
       queryClient.setQueryData(CHAT_KEY, []);
       queryClient.removeQueries({ queryKey: ['assistant-profile-input'] });
       setFailure(null);
+      resume.clearReceipts();
     } catch {
       toast.error("Couldn't clear the conversation");
     }
-  }, [queryClient]);
+  };
 
   return {
     messages: history.data ?? [],
-    profileMode,
-    setProfileMode,
+    resume,
+    requestedProfile,
+    submit: (submission: AssistantSubmission) => {
+      if (busyRef.current) return false;
+      if (submission.kind === 'resume') return resume.submit(submission.taskId, submission.text);
+      const profileStarter = requestedProfile && !usedProfileStarter.current;
+      if (profileStarter) usedProfileStarter.current = true;
+      void send(submission.text, submission.pastedText, profileStarter ? 'profile' : undefined);
+      return true;
+    },
     continueProfile: (messageId: string) => {
       if (busyRef.current) return;
       const key = ['assistant-profile-input', messageId];

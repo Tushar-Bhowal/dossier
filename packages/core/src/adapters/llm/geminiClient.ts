@@ -143,7 +143,10 @@ export class GeminiClient implements LlmPort {
   ): Promise<string> {
     let lastError: unknown;
     for (let attempt = 1; attempt <= this.maxAttempts; attempt += 1) {
+      if (params.maxInputChars !== undefined && params.prompt.length + params.system.length > params.maxInputChars)
+        throw new LlmCallError('Gemini input exceeds the request character limit');
       await this.rateLimiter.acquire(estimatedTokens);
+      await params.beforeRequest?.();
       try {
         return await this.callOnce(params, geminiSchema);
       } catch (err) {

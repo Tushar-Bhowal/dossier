@@ -15,7 +15,7 @@ export interface ReadResumeResult {
 }
 export interface ReadResumeOptions {
   signal?: AbortSignal;
-  onProgress?: (message: string) => void;
+  onProgress?: (event: { phase: 'reading' | 'ocr'; message: string }) => void;
 }
 
 type PdfPage = import('pdfjs-dist').PDFPageProxy;
@@ -124,7 +124,7 @@ async function readPdf(buffer: ArrayBuffer, result: ReadResumeResult, options: R
       throw new Error(`Use a resume with no more than ${RESUME_IMPORT_MAX_PAGES} pages.`);
     for (let number = 1; number <= document.numPages; number++) {
       cancelled(options.signal);
-      options.onProgress?.(`Reading page ${number} of ${document.numPages}…`);
+      options.onProgress?.({ phase: 'reading', message: `Reading page ${number} of ${document.numPages}…` });
       let page: PdfPage | undefined;
       try {
         page = await waitFor(document.getPage(number), options.signal, 30_000, `Page ${number} could not be opened in time.`, abort);
@@ -140,7 +140,7 @@ async function readPdf(buffer: ArrayBuffer, result: ReadResumeResult, options: R
           if (hasImages) result.warnings.push(`Page ${number} contains images. Text inside those images is not included in the readable text layer; check for information missing from the source review.`);
           continue;
         }
-        options.onProgress?.(`Recognizing English text on page ${number} of ${document.numPages}…`);
+        options.onProgress?.({ phase: 'ocr', message: `Recognizing English text on page ${number} of ${document.numPages}…` });
         try {
           if (!worker) {
             if (ocrStartupUnavailable) throw new Error('English OCR could not initialize earlier in this session. Check the local OCR assets and reload the app before trying again.');
@@ -311,7 +311,7 @@ async function readDocx(buffer: ArrayBuffer, result: ReadResumeResult, options: 
   let totalBytes = 0;
   for (const part of parts) {
     cancelled(options.signal);
-    options.onProgress?.('Reading Word document text…');
+    options.onProgress?.({ phase: 'reading', message: 'Reading Word document text…' });
     const source = await zipText(part, options.signal);
     totalBytes += source.bytes;
     if (totalBytes > MAX_DOCUMENT_XML_BYTES) throw new Error('The Word document contains too much expanded text.');

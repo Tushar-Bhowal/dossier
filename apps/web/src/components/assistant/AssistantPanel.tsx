@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils';
 import { Composer, type ComposerHandle } from './Composer';
 import { Thread } from './Thread';
 import { useAssistant } from './useAssistant';
+import { ResumeTaskContext, useResumeTask } from './useResumeTask';
 
 const PanelContext = React.createContext<{ open: boolean; setOpen: (open: boolean) => void }>({
   open: false,
@@ -31,6 +32,7 @@ function isTyping(target: EventTarget | null): boolean {
 
 export function AssistantProvider({ children }: { children: React.ReactNode }) {
   const client = useQueryClient();
+  const resume = useResumeTask();
   React.useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
       const privateDirty = client.getQueriesData({ queryKey: INLINE_PROFILE_DRAFT_KEY }).some(([, draft]) => !!draft);
@@ -71,9 +73,11 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <PanelContext.Provider value={value}>
-      {children}
-      {!onHome && <AssistantLauncher />}
-      {value.open && <AssistantPanel />}
+      <ResumeTaskContext.Provider value={resume}>
+        {children}
+        {!onHome && <AssistantLauncher />}
+        {value.open && <AssistantPanel />}
+      </ResumeTaskContext.Provider>
     </PanelContext.Provider>
   );
 }
@@ -133,7 +137,7 @@ function AssistantPanel() {
       <header className="flex h-14 shrink-0 items-center gap-2.5 border-b border-white/[0.08] px-4">
         <Image src="/logo.png" alt="" width={24} height={24} className="size-6 rounded-md" />
         <h2 className="flex-1 text-[15px] font-semibold text-white">Ask Roleground</h2>
-        {assistant.messages.length > 0 && (
+        {(assistant.messages.length > 0 || assistant.resume.receipts.length > 0) && (
           <Button
             variant="ghost"
             size="icon-sm"
@@ -149,7 +153,7 @@ function AssistantPanel() {
         </Button>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5">
-        {assistant.messages.length === 0 && !assistant.busy && !assistant.loading ? (
+        {assistant.messages.length === 0 && !assistant.resume.draft?.submission && !assistant.resume.receipts.length && !assistant.busy && !assistant.loading ? (
           <div className="flex flex-col gap-2 pt-2">
             <p className="text-[15px] font-semibold text-white">What happened?</p>
             <p className="text-sm font-medium leading-relaxed text-white/60">
@@ -165,22 +169,16 @@ function AssistantPanel() {
         <Composer
           ref={composer}
           id="assistant-panel-composer"
-          busy={assistant.busy}
-          profileMode={assistant.profileMode}
-          onProfileMode={assistant.setProfileMode}
-          onSend={(t, a) => void assistant.send(t, a)}
-          placeholder={
-            assistant.profileMode
-              ? 'Describe your career or academic update…'
-              : 'Tell me what happened…'
-          }
+          assistant={assistant}
+          placeholder="Tell me what happened…"
         />
       </div>
       <ConfirmDialog
         open={clearing}
         onOpenChange={setClearing}
         title="Clear the conversation?"
-        description="Your applications, interviews and settings stay exactly as they are. Only this chat is deleted."
+        description="This deletes your text chat and clears completed resume receipts. Any active resume draft stays available."
+        confirmDisabled={assistant.busy || assistant.resume.busy}
         confirmLabel="Clear"
         onConfirm={assistant.clear}
       />

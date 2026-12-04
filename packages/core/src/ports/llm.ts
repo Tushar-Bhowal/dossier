@@ -8,6 +8,8 @@ export interface LlmCallParams<T> {
   prompt: string;
   schema: ZodType<T>;
   maxOutputTokens?: number;
+  maxInputChars?: number;
+  beforeRequest?: () => Promise<void>;
 }
 
 // Thrown after the adapter's own retries/repair attempt are exhausted, so a step can catch it and

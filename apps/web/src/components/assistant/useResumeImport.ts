@@ -2,19 +2,24 @@
 
 import { useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { Contact, PersonalDetails, ProfileData, ResumeImportChoice, ResumeImportResult, ResumeSourceBlock } from '@roleground/core/profile';
+import type { Contact, PersonalDetails, ProfileData, ResumeCompareResult, ResumeImportChoice, ResumeImportResult, ResumeSourceBlock, ResumeUpdateScope } from '@roleground/core/profile';
 import { useMe } from '@/hooks/use-me';
 import type { User } from '@/lib/api';
+import type { ResumeTaskPhase } from './submission';
 
 export const RESUME_IMPORT_DRAFT_KEY = ['resume-import-draft'] as const;
 export interface ResumeImportBatch {
   blocks: ResumeSourceBlock[];
   result?: ResumeImportResult;
   error?: string;
+  comparison?: ResumeCompareResult;
 }
 export interface ResumeImportDraft {
   id: string;
   fileName: string;
+  phase: ResumeTaskPhase;
+  submission?: { text: string; createdAt: string };
+  scope?: ResumeUpdateScope;
   version: number;
   base: ProfileData;
   blocks: ResumeSourceBlock[];
@@ -49,6 +54,7 @@ export function useResumeImport() {
     client.setQueryData<ResumeImportDraft | null>(key, (current) => current?.id === id
       ? { ...current, ...(typeof value === 'function' ? value(current) : value) } : current);
   }
-  const isCurrent = (id: string) => activeAccount() && client.getQueryData<ResumeImportDraft | null>(key)?.id === id;
-  return { draft, replace, patch, isCurrent, account };
+  const current = () => activeAccount() ? client.getQueryData<ResumeImportDraft | null>(key) : null;
+  const isCurrent = (id: string) => current()?.id === id;
+  return { draft, replace, patch, current, isCurrent, activeAccount, account };
 }
