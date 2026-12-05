@@ -33,6 +33,7 @@ import { cleanProfile } from '@/lib/profile/draft';
 import { importContact, sanitizeImportBlocks } from '@/lib/profile/importContact';
 import { useResumeImport, type ResumeImportDraft, type ResumeImportBatch } from './useResumeImport';
 import { resumeIntent, type ResumeReceipt } from './submission';
+import type { ChatThreadId } from '@roleground/core/applications';
 
 const resultsOf = (batches: ResumeImportBatch[], scope: ResumeUpdateScope) =>
   batches.flatMap((batch) => (batch.result ? [scopedResumeResult(batch.result, scope)] : []));
@@ -166,11 +167,12 @@ export function useResumeTask() {
     if (client.getQueryData<boolean>(PROFILE_DIRTY_KEY))
       throw new Error('Save or discard the manual My profile draft before importing.');
   }
-  async function read(file: File) {
+  async function read(file: File, threadId: ChatThreadId) {
     if (!store.activeAccount() || store.current()) return;
     const id = crypto.randomUUID();
     const initial: ResumeImportDraft = {
       id,
+      threadId,
       fileName: file.name,
       phase: 'reading',
       version: 0,
@@ -455,7 +457,7 @@ export function useResumeTask() {
 
   function complete(source: ResumeImportDraft, outcome: ResumeReceipt['outcome']) {
     if (!store.isCurrent(source.id) || !source.submission) return;
-    const receipt = { id: source.id, createdAt: source.submission.createdAt, outcome };
+    const receipt = { id: source.id, threadId: source.threadId, createdAt: source.submission.createdAt, outcome };
     client.setQueryData<ResumeReceipt[]>(receiptKey, (previous = []) => [...previous, receipt]);
     store.replace(null);
   }

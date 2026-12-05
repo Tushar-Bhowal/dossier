@@ -2,18 +2,18 @@
 
 import * as React from 'react';
 import Image from 'next/image';
+import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { INLINE_PROFILE_DRAFT_KEY } from '@/lib/profile/api';
 import { COMPOSER_DRAFT_KEY } from './useComposerDraft';
 import { RESUME_IMPORT_DRAFT_KEY } from './useResumeImport';
-import { MessageSquareText, Trash2, X } from 'lucide-react';
+import { MessageSquareText, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { cn } from '@/lib/utils';
 import { Composer, type ComposerHandle } from './Composer';
 import { Thread } from './Thread';
-import { useAssistant } from './useAssistant';
+import { AssistantSession, useAssistant } from './useAssistant';
 import { ResumeTaskContext, useResumeTask } from './useResumeTask';
 
 const PanelContext = React.createContext<{ open: boolean; setOpen: (open: boolean) => void }>({
@@ -74,9 +74,11 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
   return (
     <PanelContext.Provider value={value}>
       <ResumeTaskContext.Provider value={resume}>
-        {children}
-        {!onHome && <AssistantLauncher />}
-        {value.open && <AssistantPanel />}
+        <AssistantSession key={resume.account ?? 'signed-out'} visible={onHome || value.open}>
+          {children}
+          {!onHome && <AssistantLauncher />}
+          {value.open && <AssistantPanel />}
+        </AssistantSession>
       </ResumeTaskContext.Provider>
     </PanelContext.Provider>
   );
@@ -109,7 +111,6 @@ function AssistantPanel() {
   const { setOpen } = useAssistantPanel();
   const assistant = useAssistant();
   const composer = React.useRef<ComposerHandle>(null);
-  const [clearing, setClearing] = React.useState(false);
 
   const close = React.useCallback(() => {
     setOpen(false);
@@ -117,7 +118,10 @@ function AssistantPanel() {
   }, [setOpen]);
 
   React.useEffect(() => {
-    composer.current?.focus();
+    if (assistant.ready) composer.current?.focus();
+  }, [assistant.ready]);
+
+  React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !document.querySelector('[role="dialog"], [role="alertdialog"]'))
         close();
@@ -136,24 +140,23 @@ function AssistantPanel() {
     >
       <header className="flex h-14 shrink-0 items-center gap-2.5 border-b border-white/[0.08] px-4">
         <Image src="/logo.png" alt="" width={24} height={24} className="size-6 rounded-md" />
-        <h2 className="flex-1 text-[15px] font-semibold text-white">Ask Roleground</h2>
-        {(assistant.messages.length > 0 || assistant.resume.receipts.length > 0) && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Clear conversation"
-            title="Clear conversation"
-            onClick={() => setClearing(true)}
-          >
-            <Trash2 className="size-4" />
-          </Button>
-        )}
+        <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold text-white" title={assistant.summary?.title}>
+          {assistant.summary?.title ?? 'Ask Roleground'}
+        </h2>
+        <Button asChild variant="ghost" size="sm"><Link href="/home" onClick={() => setOpen(false)}>View chats</Link></Button>
         <Button variant="ghost" size="icon-sm" aria-label="Close assistant" onClick={close}>
           <X className="size-4" />
         </Button>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5">
-        {assistant.messages.length === 0 && !assistant.resume.draft?.submission && !assistant.resume.receipts.length && !assistant.busy && !assistant.loading ? (
+        {assistant.loading || assistant.threadsLoading ? (
+          <p role="status" className="text-sm text-white/65">Loading chat…</p>
+        ) : assistant.loadError || (assistant.threadsError && !assistant.summary) ? (
+          <p role="alert" className="text-sm text-amber-200">
+            Chat history couldn’t load.{' '}
+            <button type="button" className="underline" onClick={() => void (assistant.loadError ? assistant.reload() : assistant.reloadThreads())}>Try again</button>
+          </p>
+        ) : assistant.messages.length === 0 && !assistant.resume.draft?.submission && !assistant.resume.receipts.length && !assistant.busy && !assistant.failure ? (
           <div className="flex flex-col gap-2 pt-2">
             <p className="text-[15px] font-semibold text-white">What happened?</p>
             <p className="text-sm font-medium leading-relaxed text-white/60">
@@ -162,26 +165,19 @@ function AssistantPanel() {
             </p>
           </div>
         ) : (
-          <Thread assistant={assistant} />
+          <Thread key={assistant.threadId ?? 'legacy'} assistant={assistant} />
         )}
       </div>
       <div className="shrink-0 border-t border-white/[0.06] p-3">
-        <Composer
+        {assistant.replyElsewhere && <p className="mb-2 text-sm text-white/65" role="status">A reply is still running in another chat.</p>}
+        {assistant.ready && <Composer
+          key={assistant.threadId ?? 'legacy'}
           ref={composer}
           id="assistant-panel-composer"
           assistant={assistant}
           placeholder="Tell me what happened…"
-        />
+        />}
       </div>
-      <ConfirmDialog
-        open={clearing}
-        onOpenChange={setClearing}
-        title="Clear the conversation?"
-        description="This deletes your text chat and clears completed resume receipts. Any active resume draft stays available."
-        confirmDisabled={assistant.busy || assistant.resume.busy}
-        confirmLabel="Clear"
-        onConfirm={assistant.clear}
-      />
     </aside>
   );
 }

@@ -103,8 +103,9 @@ export function Thread({ assistant }: { assistant: Assistant }) {
                 size="sm"
                 onClick={() => {
                   assistant.dismissFailure();
-                  void assistant.send(failure.text, failure.attachment);
+                    void assistant.send(failure.text, failure.attachment, failure.intent);
                 }}
+                disabled={assistant.blocked}
               >
                 <RefreshCcw className="size-3.5" aria-hidden /> Try again
               </Button>

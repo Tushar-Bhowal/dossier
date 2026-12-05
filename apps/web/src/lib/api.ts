@@ -8,6 +8,8 @@ import type {
   ChatMessageView,
   ChatRequest,
   ChatStreamEvent,
+  ChatThreadId,
+  ChatThreadView,
   EmailUpdateRecord,
   NotificationPrefs,
   NotificationSettingsView,
@@ -315,12 +317,17 @@ export function removePushSubscription(endpoint: string): Promise<NotificationSe
   return request<NotificationSettingsView>("/notifications/webpush/remove", { method: "POST", body: JSON.stringify({ endpoint }) });
 }
 
-export function getChatHistory(): Promise<ChatMessageView[]> {
-  return request<ChatMessageView[]>("/chat");
+export function getChatHistory(id: ChatThreadId, signal?: AbortSignal): Promise<ChatMessageView[]> {
+  const path = id === null ? "/chat" : `/chat?threadId=${encodeURIComponent(id)}`;
+  return request<ChatMessageView[]>(path, { signal });
+}
+
+export function getChatThreads(signal?: AbortSignal): Promise<ChatThreadView[]> {
+  return request<ChatThreadView[]>("/chat/threads", { signal });
 }
 
 export function clearChat(): Promise<void> {
-  return request<void>("/chat", { method: "DELETE" });
+  return request<void>("/chat/threads", { method: "DELETE" });
 }
 
 export function chatAction(

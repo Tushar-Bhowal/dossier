@@ -30,6 +30,7 @@ import {
   type ChatAction,
   type ChatFallback,
   type ChatPart,
+  type ChatThreadId,
   type NotificationPrefs,
   type UpdateProposal,
 } from '@roleground/core';
@@ -47,6 +48,7 @@ const MAX_OPTIONS = 5;
 
 export interface ExecInput {
   userId: string;
+  threadId?: ChatThreadId;
   messageId: string;
   now: Date;
   prefs: NotificationPrefs;
@@ -211,7 +213,7 @@ export async function executePlan(input: ExecInput): Promise<ExecResult> {
       const nextInput = fresh.mutations.reduce((acc, m) => m(acc, acc as Application), fresh.input);
       const doc = await createApplication(userId, toApplication(null, nextInput, now, 'manual'));
       rows.push({ id: doc._id, application: doc.application, updatedAt: doc.updatedAt, alias: fresh.alias });
-      const actionId = await saveAction(userId, input.messageId, 'done', { kind: 'application', applicationId: doc._id, before: null, afterVersion: doc.version });
+      const actionId = await saveAction(userId, input.messageId, 'done', { kind: 'application', applicationId: doc._id, before: null, afterVersion: doc.version }, input.threadId);
       await bookSoonReminders(userId, doc._id, doc.application.interviews);
       const interview = doc.application.interviews?.[0];
       parts.push({
@@ -245,7 +247,7 @@ export async function executePlan(input: ExecInput): Promise<ExecResult> {
         applicationId: after._id,
         before: before.application,
         afterVersion: after.version,
-      });
+      }, input.threadId);
       if (JSON.stringify(before.application.interviews) !== JSON.stringify(after.application.interviews)) {
         await bookSoonReminders(userId, after._id, after.application.interviews);
       }
@@ -270,7 +272,7 @@ export async function executePlan(input: ExecInput): Promise<ExecResult> {
           parts.push(errorPart("I couldn't tell which application to delete."));
           break;
         }
-        const actionId = await saveAction(userId, input.messageId, 'awaiting_confirm', { kind: 'delete', applicationId: row.id });
+        const actionId = await saveAction(userId, input.messageId, 'awaiting_confirm', { kind: 'delete', applicationId: row.id }, input.threadId);
         parts.push({ kind: 'confirm_delete', actionId, applicationId: row.id, label: label(row.application), state: 'awaiting_confirm' });
         break;
       }
@@ -428,7 +430,7 @@ function settingsText(before: NotificationPrefs, after: NotificationPrefs): stri
 
 async function saveSettings(input: ExecInput, before: NotificationPrefs, next: NotificationPrefs, text: string): Promise<ChatPart> {
   await savePrefs(input.userId, next);
-  const actionId = await saveAction(input.userId, input.messageId, 'done', { kind: 'settings', before });
+  const actionId = await saveAction(input.userId, input.messageId, 'done', { kind: 'settings', before }, input.threadId);
   return { kind: 'done', actionId, state: 'done', text };
 }
 

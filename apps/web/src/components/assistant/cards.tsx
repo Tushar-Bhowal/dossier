@@ -467,7 +467,7 @@ export function PartView({
       return (
         <ProfileAssistantCard
           messageId={messageId}
-          assistantBusy={assistant.busy}
+          assistantBusy={assistant.blocked}
           proposalId={part.proposalId}
           privateInput={part.privateInput}
           onInitialized={() => assistant.continueProfile(messageId)}
@@ -523,7 +523,7 @@ export function PartView({
       return (
         <ProfileAssistantCard
           messageId={messageId}
-          assistantBusy={assistant.busy}
+          assistantBusy={assistant.blocked}
           privateInput
           onInitialized={() => assistant.continueProfile(messageId)}
         />
@@ -546,7 +546,7 @@ export function PartView({
               key={option}
               size="sm"
               variant="outline"
-              disabled={assistant.busy}
+              disabled={assistant.blocked}
               onClick={() => void assistant.send(option)}
             >
               {option}

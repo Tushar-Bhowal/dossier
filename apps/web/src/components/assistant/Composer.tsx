@@ -33,9 +33,10 @@ export function Composer({
   id: string;
   ref?: React.Ref<ComposerHandle>;
 }) {
-  const draft = useComposerDraft();
+  const draft = useComposerDraft(assistant.threadId);
   const { text, attachment } = draft;
   const task = assistant.resume;
+  const resumeElsewhere = assistant.resumeElsewhere;
   const attached = task.draft && !task.draft.submission ? task.draft : null;
   const [reviewOpen, setReviewOpen] = React.useState(false);
   const [replacement, setReplacement] = React.useState<{ taskId: string; file?: File } | null>(
@@ -63,7 +64,7 @@ export function Composer({
   }));
 
   const canSend =
-    !assistant.busy &&
+    !assistant.blocked &&
     (attached
       ? attached.phase === 'attached' && text.length <= MAX_TEXT
       : text.length <= MAX_TEXT && !!(text.trim() || attachment));
@@ -159,11 +160,25 @@ export function Composer({
           ) : null
         }
         acceptDrop
-        onPickFile={task.account && task.draft?.phase !== 'saving' ? pick : undefined}
+        onPickFile={assistant.canAttachResume ? pick : undefined}
         onRemoveAttachment={() =>
           attached ? setReplacement({ taskId: attached.id }) : draft.patch({ attachment: null })
         }
       />
+      {resumeElsewhere && (
+        <div className="mt-1 flex items-center gap-1 text-xs text-white/65">
+          You have a resume draft in another chat.
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className="text-[#ff936f]"
+            onClick={() => assistant.selectThread(resumeElsewhere.threadId)}
+          >
+            Open draft
+          </Button>
+        </div>
+      )}
       <Dialog open={reviewOpen && !!attached} onOpenChange={setReviewOpen}>
         <DialogContent
           className="max-h-[85dvh] overflow-y-auto sm:max-w-xl"

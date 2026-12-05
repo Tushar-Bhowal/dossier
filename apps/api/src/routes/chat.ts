@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import {
   ChatRequest,
+  ChatThreadIdSchema,
   DEFAULT_PREFS,
   LlmCallError,
   isTimeZone,
@@ -17,7 +18,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { AppError } from '../middleware/error.js';
 import { validateBody } from '../middleware/validate.js';
 import { listOwnedApplications } from '../db/applications.js';
-import { clearConversation, countUserMessagesSince, recentMessages, saveMessage, toMessageView, type ChatMessageDoc } from '../db/chat.js';
+import { clearConversation, countUserMessagesSince, listChatThreads, recentMessages, saveMessage, toMessageView, type ChatMessageDoc } from '../db/chat.js';
 import { getUpdateStates, listPendingUpdates } from '../db/emailUpdates.js';
 import { getSettings } from '../db/notifications.js';
 import { getOwnedProfile } from '../db/careerProfiles.js';
@@ -60,9 +61,23 @@ async function withProposalStates(userId: string, views: ChatMessageView[]): Pro
 export const chatRouter = Router();
 chatRouter.use(requireAuth);
 
-chatRouter.get('/', async (req, res, next) => {
+chatRouter.get('/threads', async (req, res) => {
   try {
-    const views = (await recentMessages(req.userId!, HISTORY_PAGE)).map(toMessageView);
+    res.json(await listChatThreads(req.userId!));
+  } catch (err) {
+    console.error('chat threads', err instanceof Error ? err.name : 'unknown error');
+    throw new AppError(503, 'chat_unavailable', 'Chat history is temporarily unavailable.');
+  }
+});
+
+chatRouter.get('/', async (req, res, next) => {
+  const thread = ChatThreadIdSchema.optional().safeParse(req.query.threadId);
+  if (!thread.success) {
+    next(new AppError(400, 'validation_error', 'Invalid chat ID.'));
+    return;
+  }
+  try {
+    const views = (await recentMessages(req.userId!, thread.data ?? null, HISTORY_PAGE)).map(toMessageView);
     res.json(await withProposalStates(req.userId!, views));
   } catch (err) {
     next(err);
@@ -71,10 +86,20 @@ chatRouter.get('/', async (req, res, next) => {
 
 chatRouter.delete('/', async (req, res, next) => {
   try {
-    await clearConversation(req.userId!);
+    await clearConversation(req.userId!, 'legacy');
     res.status(204).end();
   } catch (err) {
     next(err);
+  }
+});
+
+chatRouter.delete('/threads', async (req, res) => {
+  try {
+    await clearConversation(req.userId!, 'all');
+    res.status(204).end();
+  } catch (err) {
+    console.error('clear chat threads', err instanceof Error ? err.name : 'unknown error');
+    throw new AppError(503, 'chat_unavailable', 'Chat history could not be cleared.');
   }
 });
 
@@ -83,6 +108,7 @@ chatRouter.delete('/', async (req, res, next) => {
 chatRouter.post('/', validateBody(ChatRequest), async (req, res, next) => {
   const body = req.body as z.output<typeof ChatRequest>;
   const userId = req.userId!;
+  const threadId = body.threadId ?? null;
   const attachment = body.attachments[0]?.text;
   if (!body.text && !attachment) {
     next(new AppError(400, 'empty', 'type a message'));
@@ -111,7 +137,7 @@ chatRouter.post('/', validateBody(ChatRequest), async (req, res, next) => {
     const [profile, answers, history] = await Promise.all([
       getOwnedProfile(userId),
       listOwnedAnswers(userId),
-      recentMessages(userId, HISTORY_TURNS),
+      recentMessages(userId, threadId, HISTORY_TURNS),
     ]);
     const privateAnswers = answers.map((answer) => answer.answer);
     const data = profile ? profileData(profile) : undefined;
@@ -124,7 +150,7 @@ chatRouter.post('/', validateBody(ChatRequest), async (req, res, next) => {
     const profileHint = PROFILE_HINT.test(body.text);
     const privateRequest = PRIVATE_UPDATE_HINT.test(body.text) || ((body.intent === 'profile' || profileHint) && (!profile || isPrivateProfileRequest(combined)));
     const profileIntent = body.intent === 'profile' || profileHint || privateRequest;
-    const userDoc = await saveMessage(userId, {
+    const userDoc = await saveMessage(userId, threadId, {
       role: 'user',
       text: privateRequest ? '[Private detail update]' : (profileIntent ? sanitizeCareerText(body.text, data, privateAnswers) : sanitize(body.text)) || (profileIntent ? '[Profile update]' : body.text ? '[Private detail update]' : ''),
       parts: [],
@@ -133,7 +159,7 @@ chatRouter.post('/', validateBody(ChatRequest), async (req, res, next) => {
     send({ type: 'user', message: toMessageView(userDoc) });
 
     const finish = async (text: string, parts: ChatPart[], changed = { applications: false, settings: false }) => {
-      const reply = await saveMessage(userId, { role: 'assistant', text, parts });
+      const reply = await saveMessage(userId, threadId, { role: 'assistant', text, parts });
       send({ type: 'done', message: toMessageView(reply), changed });
     };
     const clarify = () => finish('Do you want to update your career profile or your application tracker first? Nothing has been changed.', [{ kind: 'choices', text: 'Which update should I prepare?', options: ['Update my profile', 'Update my application tracker'] }]);
@@ -183,6 +209,7 @@ chatRouter.post('/', validateBody(ChatRequest), async (req, res, next) => {
     const messageId = randomUUID();
     const result = await executePlan({
       userId,
+      threadId,
       messageId,
       now,
       prefs,
@@ -194,7 +221,7 @@ chatRouter.post('/', validateBody(ChatRequest), async (req, res, next) => {
       pendingUpdates: pending.length,
       step,
     });
-    const reply = await saveMessage(userId, { _id: messageId, role: 'assistant', text: sanitize(withoutAliases(planned.plan.reply)), parts: result.parts });
+    const reply = await saveMessage(userId, threadId, { _id: messageId, role: 'assistant', text: sanitize(withoutAliases(planned.plan.reply)), parts: result.parts });
     send({ type: 'done', message: toMessageView(reply), changed: result.changed });
   } catch (err) {
     const aiDown = err instanceof LlmCallError;

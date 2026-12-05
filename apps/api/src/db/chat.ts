@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import type { Collection } from 'mongodb';
-import type { Application, ChatActionState, ChatMessageView, ChatPart, NotificationPrefs } from '@roleground/core';
+import type { Application, ChatActionState, ChatMessageView, ChatPart, ChatThreadId, ChatThreadView, NotificationPrefs } from '@roleground/core';
 import { getDb } from './mongo.js';
 
 // Pasted attachments are never stored, only their label. Deleted automatically after 30 days (TTL).
 export interface ChatMessageDoc {
   _id: string;
   userId: string;
+  threadId?: ChatThreadId;
   role: 'user' | 'assistant';
   text: string;
   parts: ChatPart[];
@@ -23,6 +24,7 @@ export type ChatActionTarget =
 export interface ChatActionDoc {
   _id: string;
   userId: string;
+  threadId?: ChatThreadId;
   messageId: string;
   state: ChatActionState;
   target: ChatActionTarget;
@@ -50,11 +52,13 @@ export function toMessageView(doc: ChatMessageDoc): ChatMessageView {
 
 export async function saveMessage(
   userId: string,
+  threadId: ChatThreadId,
   message: Pick<ChatMessageDoc, 'role' | 'text' | 'parts' | 'attachmentLabel'> & { _id?: string },
 ): Promise<ChatMessageDoc> {
   const doc: ChatMessageDoc = {
     _id: message._id ?? randomUUID(),
     userId,
+    ...(threadId ? { threadId } : {}),
     role: message.role,
     text: message.text,
     parts: message.parts,
@@ -66,21 +70,46 @@ export async function saveMessage(
 }
 
 // Newest `limit`, returned oldest first so they read top to bottom.
-export async function recentMessages(userId: string, limit: number): Promise<ChatMessageDoc[]> {
-  const docs = await (await messages()).find({ userId }).sort({ createdAt: -1 }).limit(limit).toArray();
+export async function recentMessages(userId: string, threadId: ChatThreadId, limit: number): Promise<ChatMessageDoc[]> {
+  const docs = await (await messages()).find({ userId, threadId }).sort({ createdAt: -1 }).limit(limit).toArray();
   return docs.reverse();
+}
+
+export async function listChatThreads(userId: string): Promise<ChatThreadView[]> {
+  const rows = await (await messages()).aggregate<{ _id: ChatThreadId; title: string; updatedAt: Date }>([
+    { $match: { userId } },
+    {
+      $group: {
+        _id: { $ifNull: ['$threadId', null] },
+        updatedAt: { $max: '$createdAt' },
+        title: {
+          $top: {
+            sortBy: { role: -1, createdAt: 1, _id: 1 },
+            output: { $cond: [{ $eq: ['$role', 'user'] }, { $substrCP: ['$text', 0, 80] }, ''] },
+          },
+        },
+      },
+    },
+    { $sort: { updatedAt: -1, _id: 1 } },
+  ]).toArray();
+  return rows.map(({ _id, title, updatedAt }) => ({
+    id: _id,
+    title: _id === null ? 'Previous conversation' : title.replace(/\s+/g, ' ').trim() || 'Career chat',
+    updatedAt: updatedAt.toISOString(),
+  }));
 }
 
 export async function countUserMessagesSince(userId: string, since: Date): Promise<number> {
   return (await messages()).countDocuments({ userId, role: 'user', createdAt: { $gte: since } });
 }
 
-export async function clearConversation(userId: string): Promise<void> {
-  await Promise.all([(await messages()).deleteMany({ userId }), (await actions()).deleteMany({ userId })]);
+export async function clearConversation(userId: string, scope: 'legacy' | 'all'): Promise<void> {
+  const filter = scope === 'all' ? { userId } : { userId, threadId: null };
+  await Promise.all([(await messages()).deleteMany(filter), (await actions()).deleteMany(filter)]);
 }
 
-export async function saveAction(userId: string, messageId: string, state: ChatActionState, target: ChatActionTarget): Promise<string> {
-  const doc: ChatActionDoc = { _id: randomUUID(), userId, messageId, state, target, createdAt: new Date() };
+export async function saveAction(userId: string, messageId: string, state: ChatActionState, target: ChatActionTarget, threadId?: ChatThreadId): Promise<string> {
+  const doc: ChatActionDoc = { _id: randomUUID(), userId, messageId, state, target, createdAt: new Date(), ...(threadId ? { threadId } : {}) };
   await (await actions()).insertOne(doc);
   return doc._id;
 }

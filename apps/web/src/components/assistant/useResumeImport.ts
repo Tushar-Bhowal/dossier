@@ -6,6 +6,7 @@ import type { Contact, PersonalDetails, ProfileData, ResumeCompareResult, Resume
 import { useMe } from '@/hooks/use-me';
 import type { User } from '@/lib/api';
 import type { ResumeTaskPhase } from './submission';
+import type { ChatThreadId } from '@roleground/core/applications';
 
 export const RESUME_IMPORT_DRAFT_KEY = ['resume-import-draft'] as const;
 export interface ResumeImportBatch {
@@ -16,6 +17,7 @@ export interface ResumeImportBatch {
 }
 export interface ResumeImportDraft {
   id: string;
+  threadId: ChatThreadId;
   fileName: string;
   phase: ResumeTaskPhase;
   submission?: { text: string; createdAt: string };

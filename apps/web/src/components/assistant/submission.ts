@@ -1,4 +1,5 @@
 import { RESUME_SECTIONS, type ResumeUpdateScope } from '@roleground/core/profile';
+import type { ChatThreadId } from '@roleground/core/applications';
 
 export type AssistantSubmission =
   | { kind: 'text'; text: string; pastedText?: string }
@@ -19,6 +20,7 @@ export type ResumeTaskPhase =
 
 export interface ResumeReceipt {
   id: string;
+  threadId: ChatThreadId;
   createdAt: string;
   outcome: 'saved' | 'unchanged';
 }

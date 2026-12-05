@@ -102,7 +102,17 @@ export type ChatPlan = z.infer<typeof ChatPlan>;
 export const CHAT_PAGES = ['home', 'applications', 'kits', 'resumes', 'assistants', 'other'] as const;
 export type ChatPageName = (typeof CHAT_PAGES)[number];
 
+export const ChatThreadIdSchema = z.uuid();
+export type ChatThreadId = string | null;
+
+export interface ChatThreadView {
+  id: ChatThreadId;
+  title: string;
+  updatedAt: string;
+}
+
 export const ChatRequest = z.object({
+  threadId: ChatThreadIdSchema.optional(),
   intent: z.literal('profile').optional(),
   text: z.string().trim().max(4000),
   attachments: z.array(z.object({ kind: z.literal('paste'), text: z.string().trim().min(1).max(20_000) })).max(1).default([]),

@@ -2,8 +2,9 @@
 
 import * as React from 'react';
 import Image from 'next/image';
-import { Briefcase, FileText, NotebookPen, Trash2 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Briefcase, ChevronDown, FileText, NotebookPen, Plus, Trash2 } from 'lucide-react';
+import { Button, buttonVariants } from '@/components/ui/button';
+import type { ChatThreadId } from '@roleground/core/applications';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
@@ -26,14 +27,27 @@ export function AssistantHome() {
   const composer = React.useRef<ComposerHandle>(null);
   const surface = React.useRef<HTMLElement>(null);
   const dock = React.useRef<HTMLDivElement>(null);
+  const recent = React.useRef<HTMLDetailsElement>(null);
   const [clearing, setClearing] = React.useState(false);
-  const canClear = assistant.messages.length > 0 || assistant.resume.receipts.length > 0;
   const conversation = !!(
-    canClear ||
+    assistant.summary ||
+    assistant.messages.length ||
+    assistant.resume.receipts.length ||
     assistant.busy ||
     assistant.failure ||
     assistant.resume.draft?.submission
   );
+  const conversations = [
+    ...assistant.sessionThreads.map((id) => ({ id, title: 'Session draft' })),
+    ...assistant.threads,
+  ];
+
+  function openChat(id?: ChatThreadId) {
+    if (id === undefined) assistant.newChat();
+    else assistant.selectThread(id);
+    if (recent.current) recent.current.open = false;
+    requestAnimationFrame(() => composer.current?.focus());
+  }
 
   React.useEffect(() => {
     const panel = surface.current;
@@ -74,22 +88,54 @@ export function AssistantHome() {
               className="size-6 shrink-0 rounded-md"
             />
             {conversation ? (
-              <h1 className="text-sm font-semibold text-white">Career assistant</h1>
+              <h1 className="truncate text-sm font-semibold text-white" title={assistant.summary?.title}>
+                {assistant.summary?.title ?? 'Career assistant'}
+              </h1>
             ) : (
               <span className="text-sm font-semibold text-white/85">Career assistant</span>
             )}
           </div>
-          {canClear && (
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Clear conversation"
-              title="Clear conversation"
-              onClick={() => setClearing(true)}
-            >
-              <Trash2 className="size-4" aria-hidden />
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
+            <Button type="button" variant="outline" size="sm" onClick={() => openChat()}>
+              <Plus aria-hidden /> New chat
             </Button>
-          )}
+            <details ref={recent} className="group relative">
+              <summary className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'cursor-pointer list-none [&::-webkit-details-marker]:hidden')}>
+                Recent chats <ChevronDown aria-hidden className="size-3.5 motion-safe:transition-transform group-open:rotate-180" />
+              </summary>
+              <div className="absolute right-0 top-full z-20 mt-2 w-[min(15rem,calc(100vw-4rem))] rounded-lg border border-white/10 bg-[#171717] p-1.5 shadow-lg">
+                {assistant.threadsLoading && <p className="px-2 py-2 text-sm text-white/65" role="status">Loading chats…</p>}
+                {assistant.threadsError && (
+                  <Button type="button" variant="ghost" size="sm" onClick={() => void assistant.reloadThreads()}>Retry loading chats</Button>
+                )}
+                {!conversations.length && !assistant.threadsLoading && !assistant.threadsError && (
+                  <p className="px-2 py-2 text-sm text-white/65">Your chats will appear here.</p>
+                )}
+                <ul aria-label="Recent chats" className="max-h-[min(22rem,45dvh)] space-y-0.5 overflow-y-auto">
+                  {conversations.map(({ id, title }) => (
+                    <li key={id ?? 'legacy'}>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        title={title}
+                        aria-current={id === assistant.threadId || undefined}
+                        className="w-full justify-start aria-[current=true]:bg-white/10"
+                        onClick={() => openChat(id)}
+                      >
+                        <span className="min-w-0 truncate">{title}</span>
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </details>
+            {assistant.canClear && (
+              <Button type="button" variant="ghost" size="icon-sm" aria-label="Clear all chat history" title="Clear all chat history" onClick={() => setClearing(true)}>
+                <Trash2 className="size-4" aria-hidden />
+              </Button>
+            )}
+          </div>
         </header>
         <div
           className={cn(
@@ -108,7 +154,7 @@ export function AssistantHome() {
               </p>
             </div>
           )}
-          {assistant.loading && (
+          {(assistant.loading || (!assistant.ready && assistant.threadsLoading)) && (
             <div role="status" aria-label="Loading conversation" className="mb-3">
               <Skeleton className="h-3 w-32 rounded-full" />
             </div>
@@ -121,7 +167,13 @@ export function AssistantHome() {
               </button>
             </p>
           )}
-          {conversation && <Thread assistant={assistant} />}
+          {assistant.threadsError && !assistant.summary && (
+            <p role="alert" className="mb-4 text-sm text-amber-200">
+              Saved chats couldn’t load.{' '}
+              <button type="button" className="underline" onClick={() => void assistant.reloadThreads()}>Try again</button>
+            </p>
+          )}
+          {conversation && <Thread key={assistant.threadId ?? 'legacy'} assistant={assistant} />}
           <div
             ref={dock}
             className={cn(
@@ -129,7 +181,9 @@ export function AssistantHome() {
                 'bottom-0 z-10 mt-auto bg-gradient-to-t from-[#101010] from-80% to-transparent pb-3 pt-3 sm:pb-5 [@media(min-height:640px)]:sticky',
             )}
           >
-            <Composer
+            {assistant.replyElsewhere && <p className="mb-2 text-sm text-white/65" role="status">A reply is still running in another chat.</p>}
+            {assistant.ready && <Composer
+              key={assistant.threadId ?? 'legacy'}
               ref={composer}
               id="assistant-home-composer"
               large={!conversation}
@@ -142,9 +196,9 @@ export function AssistantHome() {
                     ? 'Send a follow-up…'
                     : 'Ask about your job search…'
               }
-            />
+            />}
           </div>
-          {!conversation && (
+          {!conversation && assistant.ready && (
             <div
               aria-label="Suggested prompts"
               role="group"
@@ -169,10 +223,10 @@ export function AssistantHome() {
       <ConfirmDialog
         open={clearing}
         onOpenChange={setClearing}
-        title="Clear the conversation?"
-        description="This deletes your text chat and clears completed resume receipts. Any active resume draft stays available."
+        title="Clear all chat history?"
+        description="This deletes every saved conversation and clears completed resume receipts. Unsent drafts stay in this browser session."
         confirmLabel="Clear"
-        confirmDisabled={assistant.busy || assistant.resume.busy}
+        confirmDisabled={assistant.clearBlocked}
         onConfirm={assistant.clear}
       />
     </div>

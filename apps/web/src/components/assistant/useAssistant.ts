@@ -8,10 +8,12 @@ import type {
   ChatPageName,
   ChatPart,
   ChatRequest,
+  ChatThreadId,
 } from '@roleground/core/applications';
-import { ApiError, chatAction, clearChat, getChatHistory, sendChat } from '@/lib/api';
+import { ApiError, chatAction, clearChat, getChatHistory, getChatThreads, sendChat, type User } from '@/lib/api';
 import { toast } from '@/components/ui/toast';
 import { useCurrentResumeTask } from './useResumeTask';
+import { composerDraftKey, hasComposerDraft } from './useComposerDraft';
 import type { AssistantSubmission } from './submission';
 
 export const CHAT_KEY = ['chat'];
@@ -77,17 +79,82 @@ export interface Failure {
   message: string;
   text: string;
   attachment?: string;
+  intent?: 'profile';
 }
 
 const LONG_PASTE = 300;
 export { LONG_PASTE };
 
-export function useAssistant() {
+function useAssistantState(visible: boolean) {
   const queryClient = useQueryClient();
   const pathname = usePathname() ?? '';
   const params = useSearchParams();
   const requestedProfile = params?.get('profile') === '1';
-  const resume = useCurrentResumeTask();
+  const resumeTask = useCurrentResumeTask();
+  const account = resumeTask.account;
+  const storageKey = `roleground.active-chat:${account}`;
+  const [remembered] = React.useState(() => {
+    try { return account ? localStorage.getItem(storageKey) : null; }
+    catch { return null; }
+  });
+  const [initialDraft] = React.useState(() => crypto.randomUUID());
+  const [selection, setSelection] = React.useState<ChatThreadId>();
+  const [localThreads, setLocalThreads] = React.useState<ChatThreadId[]>([]);
+  const threadsKey = React.useMemo(() => ['chat-threads', account] as const, [account]);
+  const threads = useQuery({
+    queryKey: threadsKey,
+    queryFn: ({ signal }) => getChatThreads(signal),
+    enabled: !!account && visible,
+    staleTime: 60_000,
+  });
+  const summaries = threads.data ?? [];
+  const initial = summaries.find(({ id }) => (id ?? 'legacy') === remembered) ?? summaries[0];
+  const threadId = selection !== undefined ? selection : initial ? initial.id : initialDraft;
+  if (selection === undefined && threads.data !== undefined) setSelection(threadId);
+  const summary = summaries.find(({ id }) => id === threadId);
+  const ready = !!account && (threads.data !== undefined || selection !== undefined);
+  React.useEffect(() => {
+    if (!summary || !account) return;
+    try { localStorage.setItem(storageKey, summary.id ?? 'legacy'); }
+    catch { /* Storage can be disabled. */ }
+  }, [summary, account, storageKey]);
+
+  const historyPrefix = React.useMemo(() => [...CHAT_KEY, account] as const, [account]);
+  const historyKey = React.useMemo(() => [...historyPrefix, threadId] as const, [historyPrefix, threadId]);
+  const [working, setWorking] = React.useState<{ threadId: ChatThreadId; step: string | null } | null>(null);
+  const [clearing, setClearing] = React.useState(false);
+  const locked = React.useRef(false);
+  const [failures, setFailures] = React.useState(() => new Map<ChatThreadId, Failure>());
+  const busy = working?.threadId === threadId;
+  const history = useQuery({
+    queryKey: historyKey,
+    queryFn: ({ signal }) => getChatHistory(threadId, signal),
+    enabled: visible && ready && !!summary && !busy && !clearing,
+    staleTime: 60_000,
+  });
+
+  const resume = {
+    ...resumeTask,
+    draft: resumeTask.draft?.threadId === threadId ? resumeTask.draft : null,
+    receipts: resumeTask.receipts.filter((receipt) => receipt.threadId === threadId),
+    current: () => {
+      const draft = resumeTask.current();
+      return draft?.threadId === threadId ? draft : null;
+    },
+    read: (file: File) => resumeTask.read(file, threadId),
+  };
+  const sessionThreads = [...new Set([
+    ...localThreads,
+    ...(resumeTask.draft ? [resumeTask.draft.threadId] : []),
+    ...resumeTask.receipts.map((receipt) => receipt.threadId),
+  ])].filter((id) => !summaries.some((item) => item.id === id));
+
+  function selectThread(id: ChatThreadId) {
+    if (!summary && (busy || history.data?.length || failures.has(threadId) || hasComposerDraft(queryClient.getQueryData(composerDraftKey(account, threadId))))) {
+      setLocalThreads((previous) => previous.includes(threadId) ? previous : [threadId, ...previous]);
+    }
+    setSelection(id);
+  }
   const usedProfileStarter = React.useRef(false);
   React.useEffect(() => { if (!requestedProfile) usedProfileStarter.current = false; }, [requestedProfile]);
   const applicationId = React.useSyncExternalStore(
@@ -95,17 +162,20 @@ export function useAssistant() {
     () => openApplicationId,
     () => null,
   );
-  const history = useQuery({ queryKey: CHAT_KEY, queryFn: getChatHistory, staleTime: 60_000 });
-  const [busy, setBusy] = React.useState(false);
-  const busyRef = React.useRef(false);
-  const [step, setStep] = React.useState<string | null>(null);
-  const [failure, setFailure] = React.useState<Failure | null>(null);
-
   const setMessages = React.useCallback(
     (change: (list: ChatMessageView[]) => ChatMessageView[]) =>
-      queryClient.setQueryData<ChatMessageView[]>(CHAT_KEY, (list = []) => change(list)),
-    [queryClient],
+      queryClient.setQueryData<ChatMessageView[]>(historyKey, (list = []) => change(list)),
+    [queryClient, historyKey],
   );
+
+  const setFailure = React.useCallback((failure: Failure | null) => {
+    setFailures((previous) => {
+      const next = new Map(previous);
+      if (failure) next.set(threadId, failure);
+      else next.delete(threadId);
+      return next;
+    });
+  }, [threadId]);
 
   const refresh = React.useCallback(
     (changed: { applications: boolean; settings: boolean }, parts: ChatPart[] = []) => {
@@ -121,11 +191,14 @@ export function useAssistant() {
 
   const send = React.useCallback(
     async (text: string, attachment?: string, intent?: 'profile') => {
-      if (busyRef.current || (!text.trim() && !attachment)) return;
-      busyRef.current = true;
+      if (!ready || locked.current || history.isLoading || (!text.trim() && !attachment)) return;
+      locked.current = true;
+      setWorking({ threadId, step: null });
+      setFailure(null);
       const page = pageName(pathname);
       const body: ChatRequest = {
         intent,
+        threadId: threadId ?? undefined,
         text: text.trim(),
         attachments: attachment ? [{ kind: 'paste', text: attachment }] : [],
         page: {
@@ -134,29 +207,40 @@ export function useAssistant() {
         },
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       };
-      const localId = `local-${Date.now()}`;
-      setMessages((list) => [
-        ...list,
-        {
-          id: localId,
-          role: 'user',
-          text: body.text,
-          parts: [],
-          attachmentLabel: attachment
-            ? `Pasted text · ${attachment.length.toLocaleString('en-US')} characters`
-            : undefined,
-          createdAt: new Date().toISOString(),
-        },
-      ]);
-      setBusy(true);
-      setFailure(null);
-      setStep(null);
+      const localId = `local-${crypto.randomUUID()}`;
+      const activeAccount = () => queryClient.getQueryData<User>(['me'])?.id === account;
       let finished = false;
+      let accepted = false;
+      const recover = () => {
+        setMessages((list) => list.filter((message) => message.id !== localId));
+        void queryClient.invalidateQueries({ queryKey: historyKey });
+        refresh({ applications: true, settings: true });
+        toast.error('Connection interrupted', { description: 'Check the conversation for the reply before sending again.' });
+      };
       try {
+        await queryClient.cancelQueries({ queryKey: historyKey });
+        if (!activeAccount()) return;
+        setMessages((list) => [
+          ...list,
+          {
+            id: localId,
+            role: 'user',
+            text: body.text,
+            parts: [],
+            attachmentLabel: attachment
+              ? `Pasted text · ${attachment.length.toLocaleString('en-US')} characters`
+              : undefined,
+            createdAt: new Date().toISOString(),
+          },
+        ]);
         await sendChat(body, (event) => {
-          if (event.type === 'step') setStep(event.text);
-          if (event.type === 'user')
+          if (!activeAccount()) return;
+          if (event.type === 'step') setWorking({ threadId, step: event.text });
+          if (event.type === 'user') {
+            accepted = true;
             setMessages((list) => list.map((m) => (m.id === localId ? event.message : m)));
+            void queryClient.invalidateQueries({ queryKey: threadsKey });
+          }
           if (event.type === 'done') {
             if (
               event.message.parts.some(
@@ -168,20 +252,19 @@ export function useAssistant() {
                 attachment,
               });
             finished = true;
-            setMessages((list) => [...list, event.message]);
+            setMessages((list) => list.some((message) => message.id === event.message.id) ? list : [...list, event.message]);
             refresh(event.changed, event.message.parts);
           }
           if (event.type === 'error') {
             finished = true;
-            setFailure({ message: event.message, text, attachment });
+            if (!accepted) setMessages((list) => list.filter((message) => message.id !== localId));
+            setFailure({ message: event.message, text, attachment, intent });
           }
         });
         // The connection dropped before the reply: the server still finished, so load what it saved.
-        if (!finished) {
-          await queryClient.invalidateQueries({ queryKey: CHAT_KEY });
-          refresh({ applications: true, settings: true });
-        }
+        if (!finished && activeAccount()) recover();
       } catch (err) {
+        if (!activeAccount()) return;
         if (err instanceof ApiError) {
           setMessages((list) => list.filter((m) => m.id !== localId));
           setFailure({
@@ -191,18 +274,20 @@ export function useAssistant() {
                 : err.message,
             text,
             attachment,
+            intent,
           });
         } else {
-          await queryClient.invalidateQueries({ queryKey: CHAT_KEY });
-          refresh({ applications: true, settings: true });
+          recover();
         }
       } finally {
-        busyRef.current = false;
-        setBusy(false);
-        setStep(null);
+        locked.current = false;
+        if (activeAccount()) {
+          setWorking(null);
+          if (accepted || !finished) void queryClient.invalidateQueries({ queryKey: threadsKey });
+        }
       }
     },
-    [pathname, applicationId, setMessages, refresh, queryClient],
+    [ready, history.isLoading, threadId, pathname, applicationId, account, historyKey, threadsKey, setMessages, setFailure, refresh, queryClient],
   );
 
   const act = React.useCallback(
@@ -236,44 +321,74 @@ export function useAssistant() {
 
   const setProposalState = React.useCallback(
     (updateId: string, state: 'applied' | 'dismissed') =>
-      setMessages((list) =>
-        list.map((m) => ({
+      queryClient.setQueriesData<ChatMessageView[]>({ queryKey: historyPrefix }, (list) =>
+        list?.map((m) => ({
           ...m,
           parts: m.parts.map((p) =>
             p.kind === 'proposal' && p.update.id === updateId ? { ...p, state } : p,
           ),
         })),
       ),
-    [setMessages],
+    [queryClient, historyPrefix],
   );
 
   const clear = async () => {
-    if (busyRef.current || resume.current()?.phase === 'saving' || resume.current()?.busy) return;
+    if (locked.current || resumeTask.current()?.busy) return;
+    locked.current = true;
+    setClearing(true);
     try {
+      await Promise.all([queryClient.cancelQueries({ queryKey: historyPrefix }), queryClient.cancelQueries({ queryKey: threadsKey })]);
       await clearChat();
-      queryClient.setQueryData(CHAT_KEY, []);
+      if (queryClient.getQueryData<User>(['me'])?.id !== account) return;
+      const drafts = [...new Set([...sessionThreads, ...summaries.map(({ id }) => id), threadId])]
+        .filter((id) => hasComposerDraft(queryClient.getQueryData(composerDraftKey(account, id))));
+      queryClient.setQueriesData({ queryKey: historyPrefix }, []);
+      queryClient.setQueryData(threadsKey, []);
       queryClient.removeQueries({ queryKey: ['assistant-profile-input'] });
-      setFailure(null);
-      resume.clearReceipts();
+      setFailures(new Map());
+      setLocalThreads(drafts);
+      const draft = resumeTask.current();
+      setSelection(draft ? draft.threadId : drafts.length ? drafts[0] : crypto.randomUUID());
+      resumeTask.clearReceipts();
+      try { localStorage.removeItem(storageKey); }
+      catch { /* Storage can be disabled. */ }
     } catch {
-      toast.error("Couldn't clear the conversation");
+      toast.error("Couldn't clear chat history");
+    } finally {
+      locked.current = false;
+      setClearing(false);
     }
   };
 
   return {
     messages: history.data ?? [],
     resume,
+    threadId,
+    summary,
+    threads: summaries,
+    sessionThreads,
+    threadsLoading: threads.isLoading,
+    threadsError: threads.isError,
+    reloadThreads: threads.refetch,
+    selectThread,
+    newChat: () => selectThread(crypto.randomUUID()),
+    canClear: summaries.length > 0 || !!history.data?.length || resumeTask.receipts.length > 0,
+    clearBlocked: !!working || clearing || resumeTask.busy,
+    canAttachResume: ready && (!resumeTask.draft || (!!resume.draft && resume.draft.phase !== 'saving')),
+    resumeElsewhere: resumeTask.draft && !resume.draft ? { threadId: resumeTask.draft.threadId } : null,
+    ready,
     requestedProfile,
     submit: (submission: AssistantSubmission) => {
-      if (busyRef.current) return false;
-      if (submission.kind === 'resume') return resume.submit(submission.taskId, submission.text);
+      if (!ready || locked.current || history.isLoading) return false;
+      if (submission.kind === 'resume')
+        return resume.current()?.id === submission.taskId && resume.submit(submission.taskId, submission.text);
       const profileStarter = requestedProfile && !usedProfileStarter.current;
       if (profileStarter) usedProfileStarter.current = true;
       void send(submission.text, submission.pastedText, profileStarter ? 'profile' : undefined);
       return true;
     },
     continueProfile: (messageId: string) => {
-      if (busyRef.current) return;
+      if (locked.current || !ready || history.isLoading) return;
       const key = ['assistant-profile-input', messageId];
       const input = queryClient.getQueryData<{ text: string; attachment?: string }>(key);
       if (input) { queryClient.setQueryData(key, null); void send(input.text, input.attachment, 'profile'); }
@@ -282,8 +397,10 @@ export function useAssistant() {
     loadError: history.isError,
     reload: history.refetch,
     busy,
-    step,
-    failure,
+    blocked: !ready || !!working || clearing || history.isLoading,
+    replyElsewhere: !!working && !busy,
+    step: busy ? working.step : null,
+    failure: failures.get(threadId) ?? null,
     dismissFailure: () => setFailure(null),
     send,
     act,
@@ -292,4 +409,16 @@ export function useAssistant() {
   };
 }
 
-export type Assistant = ReturnType<typeof useAssistant>;
+export type Assistant = ReturnType<typeof useAssistantState>;
+const AssistantContext = React.createContext<Assistant | null>(null);
+
+export function AssistantSession({ children, visible }: { children: React.ReactNode; visible: boolean }) {
+  const assistant = useAssistantState(visible);
+  return React.createElement(AssistantContext.Provider, { value: assistant }, children);
+}
+
+export function useAssistant() {
+  const assistant = React.useContext(AssistantContext);
+  if (!assistant) throw new Error('Chat requires AssistantProvider.');
+  return assistant;
+}

@@ -334,6 +334,15 @@ Resume Studio continues to use its existing demo personas. It is separate from t
 and cannot seed or overwrite it. Static checks cover the unified chat code. Browser behavior and
 live OCR and model accuracy need runtime verification.
 
+### Career assistant conversations
+
+Home reopens your last saved conversation on this browser. Use **New chat** for a fresh
+conversation and **Recent chats** to return to a previous one. The sidebar follows the same
+selection. New chats appear in saved history after the first message is accepted, and older
+single-conversation history appears as **Previous conversation**. The 30-day message retention
+and daily message limit still apply across the account. Unsent text and resume drafts are kept
+in the browser session, scoped to the chat where they started.
+
 ### Premium waitlist
 
 Landing-page sign-ups use the existing MongoDB connection and create the `premiumWaitlist`
