@@ -13,6 +13,7 @@ import { mcpRouter } from './routes/mcp.js';
 import { chatRouter } from './routes/chat.js';
 import { profileRouter } from './routes/profile.js';
 import { autofillRouter } from './routes/autofill.js';
+import { premiumWaitlistRouter } from './routes/premiumWaitlist.js';
 import { notFoundHandler, errorHandler } from './middleware/error.js';
 
 const app = express();
@@ -32,6 +33,8 @@ v1.use((_req, res, next) => {
   res.set('Cache-Control', 'no-store');
   next();
 });
+
+v1.use('/premium-waitlist', premiumWaitlistRouter);
 
 // A PATCH sends the whole kit back on every edit (Task 27), and a well-populated kit — many
 // questions/flashcards with full answer guides, a long schedule — can run well past Express's

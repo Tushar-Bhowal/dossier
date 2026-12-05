@@ -334,6 +334,13 @@ Resume Studio continues to use its existing demo personas. It is separate from t
 and cannot seed or overwrite it. Static checks cover the unified chat code. Browser behavior and
 live OCR and model accuracy need runtime verification.
 
+### Premium waitlist
+
+Landing-page sign-ups use the existing MongoDB connection and create the `premiumWaitlist`
+collection on first use. Each document stores the normalized email as `_id` and the first
+signup timestamp as `createdAt`. The Premium price is a launch price, and joining the
+waitlist does not start a subscription or send an immediate email.
+
 ### Environment variables (`.env.example`)
 
 | Variable | Required | Purpose |

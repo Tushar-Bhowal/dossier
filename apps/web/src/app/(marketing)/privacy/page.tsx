@@ -13,11 +13,11 @@ export default function PrivacyPage() {
   return (
     <LegalPage
       title="Privacy"
-      updated="8 October 2026"
+      updated="5 December 2026"
       intro={
         <p>
           The short version: what you put in Roleground is yours and only you can see it. We send text to AI services so they
-          can do the work you asked for, we never sell anything, and you can delete everything at once.
+          can do the work you asked for, we never sell anything, and you can delete your account and the data tied to it.
         </p>
       }
       sections={[
@@ -30,6 +30,10 @@ export default function PrivacyPage() {
                 {
                   label: "Your account",
                   text: "Your email, and either your password (stored only as a one-way scrambled hash we can't read back) or your Google account ID if you sign in with Google.",
+                },
+                {
+                  label: "Premium waitlist",
+                  text: "If you join the waitlist, we save your email address and signup date separately from any account. We use that email to tell you when Premium opens.",
                 },
                 {
                   label: "Interview kits",
@@ -132,7 +136,7 @@ export default function PrivacyPage() {
                   Settings
                 </Link>
                 , choose <strong className="font-semibold text-white">Delete my account</strong>. It removes your account
-                and everything listed above in one go. Anything sent to an AI service follows that service&apos;s own rules
+                and the data tied to it in one go. Anything sent to an AI service follows that service&apos;s own rules
                 after it was sent.
               </p>
               <p>You can also delete single kits, applications or chat history whenever you like.</p>
