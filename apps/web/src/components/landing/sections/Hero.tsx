@@ -38,7 +38,7 @@ export function Hero() {
   let wordIndex = 0;
 
   return (
-    <section className="relative overflow-hidden pb-24 pt-36 sm:pb-36 sm:pt-48">
+    <section className="relative overflow-hidden pb-24 pt-28 sm:pb-36 sm:pt-36 lg:pt-40">
       <div aria-hidden className="pointer-events-none absolute inset-0">
         <div className="absolute left-1/2 top-0 h-[640px] w-[1200px] max-w-[200vw] -translate-x-1/2 bg-[radial-gradient(ellipse_45%_55%_at_50%_0%,rgba(255,96,48,0.30),rgba(255,96,48,0.08)_45%,transparent_75%)]" />
         <LightRays
@@ -54,63 +54,67 @@ export function Hero() {
         <div className="absolute inset-x-0 bottom-0 h-56 bg-gradient-to-b from-transparent to-background" />
       </div>
 
-      <Container className="relative flex flex-col items-center text-center">
-        <motion.a
-          href="#resume-studio"
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, ease: EASE_OUT }}
-          className="group mb-8 inline-flex items-center gap-2.5 rounded-lg border border-white/10 bg-white/[0.04] py-1.5 pl-1.5 pr-3.5 text-sm font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur transition-colors hover:border-white/20"
-        >
-          <span className="rounded-lg bg-primary/15 px-2 py-0.5 text-[13px] font-semibold text-[#ff7a5c]">
-            Next
-          </span>
-          <AnimatedShinyText className="mx-0 text-white/75 dark:text-white/75" shimmerWidth={80}>
-            Resume Studio, in any language
-          </AnimatedShinyText>
-          <ArrowRight
-            className="size-3.5 text-white/60 transition-transform group-hover:translate-x-0.5"
-            aria-hidden
-          />
-        </motion.a>
+      <Container className="relative">
+        <div className="sm:mx-5 lg:mx-9">
+          <motion.a
+            href="#resume-studio"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.6, ease: EASE_OUT }}
+            className="group mb-6 inline-flex items-center gap-2.5 rounded-lg py-1.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring sm:mb-8"
+          >
+            <span className="font-semibold text-[#ff7a5c]">Next</span>
+            <AnimatedShinyText className="mx-0 text-white/75 motion-reduce:animate-none dark:text-white/75" shimmerWidth={80}>
+              Resume Studio, in any language
+            </AnimatedShinyText>
+            <ArrowRight
+              className="size-3.5 shrink-0 text-white/60 transition-transform group-hover:translate-x-0.5"
+              aria-hidden
+            />
+          </motion.a>
 
-        <h1 className="max-w-5xl text-balance text-[42px] font-semibold leading-[1.04] tracking-[-0.045em] text-white sm:text-[76px]">
-          {LINES.map((line, li) => (
-            <span key={li} className="block">
-              {line.map((w, wi) => (
-                <span key={wi}>
-                  <Word text={w.text} accent={w.accent} i={wordIndex++} />
-                  {wi < line.length - 1 && " "}
+          <div className="grid gap-6 lg:grid-cols-[1.7fr_1fr] lg:items-start lg:gap-10">
+            <h1 className="text-balance text-[clamp(2.25rem,8vw,3.5rem)] font-semibold leading-[1.04] tracking-[-0.05em] text-white lg:text-[clamp(2.75rem,4.4vw,3.5rem)]">
+              {LINES.map((line, li) => (
+                <span key={li} className="block">
+                  {line.map((w, wi) => (
+                    <span key={wi}>
+                      <Word text={w.text} accent={w.accent} i={wordIndex++} />
+                      {wi < line.length - 1 && " "}
+                    </span>
+                  ))}
                 </span>
               ))}
-            </span>
-          ))}
-        </h1>
+            </h1>
 
-        <p className="mt-7 max-w-2xl text-pretty text-[17px] leading-relaxed text-white/70 sm:text-xl">
-          Roleground studies how real companies hire, then turns it into a roadmap, practice, a mock interview
-          that tells you the truth, and a resume that fits the job.
-        </p>
+            <div className="max-w-[26rem] lg:pt-3">
+              <p className="text-pretty text-[17px] leading-relaxed text-white/70 sm:text-lg">
+                Roleground studies how real companies hire, then turns it into a roadmap, practice, a mock interview
+                that tells you the truth, and a resume that fits the job.
+              </p>
 
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.8, ease: EASE_OUT, delay: 0.45 }}
-          className="mt-10 flex w-full flex-col items-center gap-3 sm:w-auto sm:flex-row"
-        >
-          <PrimaryButton href="/login?mode=register" className="w-full sm:w-auto">
-            Start free <ArrowUpRight className="size-[18px]" aria-hidden />
-          </PrimaryButton>
-          <SecondaryButton href="#how" className="w-full sm:w-auto">
-            See how it works
-          </SecondaryButton>
-        </motion.div>
+              <motion.div
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.8, ease: EASE_OUT, delay: 0.45 }}
+                className="mt-5 flex flex-wrap gap-3"
+              >
+                <PrimaryButton href="/login?mode=register" size="sm">
+                  Start free <ArrowUpRight className="size-4" aria-hidden />
+                </PrimaryButton>
+                <SecondaryButton href="#how" size="sm">
+                  See how it works
+                </SecondaryButton>
+              </motion.div>
 
-        <p className="mt-6 text-sm font-medium text-white/55">
-          Free to start · No card needed · PDF export always free
-        </p>
+              <p className="mt-4 text-sm font-medium text-white/55">
+                Free to start · No card needed · PDF export always free
+              </p>
+            </div>
+          </div>
+        </div>
 
-        <div ref={demoRef} className="relative mt-20 w-full max-w-[1080px] [perspective:1400px] sm:mt-24">
+        <div ref={demoRef} className="relative mt-16 w-full [perspective:1400px] sm:mt-20">
           <div
             aria-hidden
             className="pointer-events-none absolute left-1/2 top-[-60px] h-[1400px] w-[2400px] -translate-x-1/2 rounded-[50%] border-t border-white/[0.14] shadow-[0_-1px_40px_rgba(251,65,40,0.25)] [mask-image:linear-gradient(to_right,transparent_10%,black_35%,black_65%,transparent_90%)]"
@@ -124,7 +128,7 @@ export function Hero() {
             initial={{ opacity: 0, y: 40 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 1, ease: EASE_OUT, delay: 0.35 }}
-            className="relative"
+            className="relative motion-reduce:!transform-none"
           >
             <RoadmapDemo />
           </motion.div>
